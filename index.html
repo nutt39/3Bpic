@@ -1,0 +1,3078 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#1b2717" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+  <meta name="apple-mobile-web-app-title" content="ระบบภาพ ร.3" />
+  <title>ฝ่ายสารสนเทศ กรมทหารราบที่ 3 - ระบบจัดการภาพถ่าย</title>
+
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231b2717'/%3E%3Cpath d='M32 8L52 16V31C52 44 43.5 53.5 32 58C20.5 53.5 12 44 12 31V16L32 8Z' fill='%23283a22' stroke='%23d4af37' stroke-width='3'/%3E%3Cpath d='M32 19L35.4 26.2L43.2 27.3L37.5 32.8L38.9 40.5L32 36.8L25.1 40.5L26.5 32.8L20.8 27.3L28.6 26.2L32 19Z' fill='%23d4af37'/%3E%3C/svg%3E"
+  />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Google Fonts: Prompt -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+
+  <style>
+    :root {
+      --army-dark: #141d11;
+      --army-deep: #1b2717;
+      --army-olive: #2b3f24;
+      --army-olive-hover: #21321b;
+      --army-gold: #c9a23f;
+      --army-gold-light: #e4c66d;
+      --army-surface: #edf0e8;
+    }
+    body {
+      font-family: 'Prompt', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: var(--army-surface);
+      -webkit-tap-highlight-color: transparent;
+    }
+    .tactical-bg {
+      background-color: #151e12;
+      background-image:
+        radial-gradient(circle at 20% 15%, rgba(201, 162, 63, 0.14), transparent 45%),
+        radial-gradient(circle at 85% 85%, rgba(65, 96, 52, 0.28), transparent 50%),
+        linear-gradient(rgba(201, 162, 63, 0.04) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(201, 162, 63, 0.04) 1px, transparent 1px);
+      background-size: 100% 100%, 100% 100%, 28px 28px, 28px 28px;
+    }
+    .tactical-header {
+      background: linear-gradient(135deg, #162013 0%, #22321c 60%, #1a2716 100%);
+    }
+    .spinner {
+      border: 3px solid rgba(255, 255, 255, 0.3);
+      border-top-color: #e4c66d;
+      border-radius: 50%;
+      width: 1.15rem;
+      height: 1.15rem;
+      animation: spin 0.7s linear infinite;
+    }
+    .spinner-olive {
+      border: 3px solid #d7dfd0;
+      border-top-color: #2b3f24;
+      border-radius: 50%;
+      width: 1.5rem;
+      height: 1.5rem;
+      animation: spin 0.7s linear infinite;
+    }
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+    @keyframes shake {
+      0%, 100% { transform: translateX(0); }
+      20%, 60% { transform: translateX(-7px); }
+      40%, 80% { transform: translateX(7px); }
+    }
+    .animate-shake {
+      animation: shake 0.38s ease-in-out;
+    }
+    @keyframes shimmer {
+      0% { background-position: -200% 0; }
+      100% { background-position: 200% 0; }
+    }
+    .thumb-shimmer {
+      background: linear-gradient(90deg, #dde3d5 25%, #edf1e7 50%, #dde3d5 75%);
+      background-size: 200% 100%;
+      animation: shimmer 1.4s ease-in-out infinite;
+    }
+    .saveable-img {
+      -webkit-touch-callout: default;
+      user-select: auto;
+      -webkit-user-select: auto;
+    }
+    .pin-key {
+      touch-action: manipulation;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+  </style>
+</head>
+<body class="min-h-screen text-stone-800">
+
+  <!-- Toast Notification (ด้านล่างขวา เพื่อไม่บังปุ่มล็อกและ Header) -->
+  <div id="toastContainer" class="fixed bottom-4 right-4 left-4 sm:left-auto sm:w-96 z-[60] pointer-events-none space-y-2"></div>
+
+  <!-- แจ้งเตือนเมื่อเปิดผ่าน In-App Browser (วางไว้นอก #appShell เพื่อให้เห็นก่อนกรอก PIN) -->
+  <div id="inAppBrowserBanner" class="hidden bg-amber-50 border-b border-amber-300 text-amber-950 relative z-30">
+    <div class="max-w-3xl mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+      <div class="flex items-start gap-2 flex-1 min-w-[220px]">
+        <svg class="w-4 h-4 text-amber-700 shrink-0 mt-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
+        </svg>
+        <p id="inAppBrowserText" class="leading-relaxed">
+          คุณกำลังเปิดผ่านเบราว์เซอร์ในแอพ แนะนำให้เปิดใน <strong>Safari / Chrome</strong> เพื่อให้บันทึกลงแอพภาพถ่ายได้สมบูรณ์
+        </p>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <a
+          id="btnOpenExternalBrowser"
+          href="#"
+          class="hidden px-3 py-1.5 rounded-lg bg-[#2b3f24] hover:bg-[#1f301a] text-[#e4c66d] font-medium transition"
+        >
+          เปิดในเบราว์เซอร์หลัก
+        </a>
+        <button
+          type="button"
+          onclick="dismissInAppBanner()"
+          class="p-1 text-amber-800 hover:bg-amber-100 rounded"
+          aria-label="ปิดแถบแจ้งเตือน"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- แจ้งเตือนเมื่อยังไม่ได้ตั้งค่า Apps Script Web App URL (วางไว้นอก #appShell เพื่อไม่เกิด Deadlock ตอนล็อก) -->
+  <div id="apiConfigBanner" class="hidden bg-red-50 border-b border-red-200 text-red-900 relative z-30">
+    <div class="max-w-3xl mx-auto px-4 py-3 space-y-2 text-xs">
+      <p class="font-semibold">ยังไม่ได้ตั้งค่าลิงก์ Google Apps Script Backend (`/exec`)</p>
+      <div class="flex flex-col sm:flex-row gap-2">
+        <input
+          id="apiConfigInput"
+          type="url"
+          placeholder="https://script.google.com/macros/s/.../exec"
+          class="flex-1 rounded-lg border border-red-300 bg-white px-3 py-2 text-xs text-stone-800 outline-none focus:border-[#2b3f24]"
+        />
+        <button
+          type="button"
+          onclick="saveManualApiUrl()"
+          class="px-4 py-2 rounded-lg bg-[#2b3f24] hover:bg-[#1f301a] text-white font-medium shrink-0"
+        >
+          บันทึกและเชื่อมต่อ
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       หน้าจอล็อกรหัส PIN 8 หลัก (ป้องกันบุคคลภายนอกเข้าถึงภาพถ่ายในหน่วย)
+  ========================================================================== -->
+  <section id="pinLockScreen" class="tactical-bg min-h-screen flex flex-col items-center justify-center px-4 py-8 text-stone-100">
+    <div class="w-full max-w-sm">
+      <!-- การ์ดยืนยันตัวตนสไตล์ทหาร -->
+      <div class="relative bg-[#1b2617]/95 backdrop-blur border border-[#c9a23f]/40 rounded-2xl shadow-2xl p-6 sm:p-7">
+        <!-- มุมกรอบ Tactical สีทอง (แยกจาก space-y-5 และใส่ !mt-0 เพื่อจัดสมมาตรทั้ง 4 มุม) -->
+        <span class="pointer-events-none !mt-0 absolute top-2 left-2 w-3.5 h-3.5 border-t-2 border-l-2 border-[#d4af37] rounded-tl-sm"></span>
+        <span class="pointer-events-none !mt-0 absolute top-2 right-2 w-3.5 h-3.5 border-t-2 border-r-2 border-[#d4af37] rounded-tr-sm"></span>
+        <span class="pointer-events-none !mt-0 absolute bottom-2 left-2 w-3.5 h-3.5 border-b-2 border-l-2 border-[#d4af37] rounded-bl-sm"></span>
+        <span class="pointer-events-none !mt-0 absolute bottom-2 right-2 w-3.5 h-3.5 border-b-2 border-r-2 border-[#d4af37] rounded-br-sm"></span>
+
+        <div class="space-y-5">
+          <!-- ตราสัญลักษณ์และหัวเรื่องหน่วย -->
+          <div class="text-center space-y-2.5">
+            <div class="mx-auto w-16 h-16 rounded-2xl bg-[#25361f] border-2 border-[#c9a23f]/80 shadow-lg flex items-center justify-center">
+              <svg class="w-10 h-10 text-[#e4c66d]" viewBox="0 0 64 64" fill="none">
+                <path d="M32 6L52 14V30C52 44 43.2 53.5 32 58C20.8 53.5 12 44 12 30V14L32 6Z" stroke="currentColor" stroke-width="3" fill="#182315" />
+                <path d="M32 17L35.2 24L42.8 25L37.2 30.2L38.6 37.8L32 34.1L25.4 37.8L26.8 30.2L21.2 25L28.8 24L32 17Z" fill="currentColor" />
+                <path d="M22 44.5C25 46.5 28.4 47.5 32 47.5C35.6 47.5 39 46.5 42 44.5" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" />
+              </svg>
+            </div>
+
+            <div>
+              <p class="text-[11px] font-medium tracking-widest text-[#e4c66d] uppercase">
+                ROYAL THAI ARMY • INFANTRY REGIMENT 3
+              </p>
+              <h1 class="text-lg font-bold text-white leading-snug mt-0.5">
+                ฝ่ายสารสนเทศ กรมทหารราบที่ 3
+              </h1>
+              <p class="text-sm font-medium text-[#d8e1cf]">
+                ระบบจัดการภาพถ่าย
+              </p>
+            </div>
+
+            <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#24351e] border border-[#c9a23f]/35 text-[11px] text-[#e4c66d]">
+              <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+              </svg>
+              <span>จำกัดสิทธิ์เฉพาะเจ้าหน้าที่ในหน่วย</span>
+            </div>
+          </div>
+
+          <!-- ช่องแสดงจุดรหัส PIN 8 หลัก -->
+          <div class="space-y-2.5">
+            <p class="text-xs text-center text-stone-300">กรุณากรอกรหัส PIN 8 หลักเพื่อเข้าใช้งาน</p>
+            <div id="pinSlotsContainer" class="grid grid-cols-8 gap-1.5">
+              <div data-pin-slot="0" class="h-11 rounded-lg bg-[#11190f] border border-[#455a3b] flex items-center justify-center text-lg font-bold text-[#e4c66d] transition"></div>
+              <div data-pin-slot="1" class="h-11 rounded-lg bg-[#11190f] border border-[#455a3b] flex items-center justify-center text-lg font-bold text-[#e4c66d] transition"></div>
+              <div data-pin-slot="2" class="h-11 rounded-lg bg-[#11190f] border border-[#455a3b] flex items-center justify-center text-lg font-bold text-[#e4c66d] transition"></div>
+              <div data-pin-slot="3" class="h-11 rounded-lg bg-[#11190f] border border-[#455a3b] flex items-center justify-center text-lg font-bold text-[#e4c66d] transition"></div>
+              <div data-pin-slot="4" class="h-11 rounded-lg bg-[#11190f] border border-[#455a3b] flex items-center justify-center text-lg font-bold text-[#e4c66d] transition"></div>
+              <div data-pin-slot="5" class="h-11 rounded-lg bg-[#11190f] border border-[#455a3b] flex items-center justify-center text-lg font-bold text-[#e4c66d] transition"></div>
+              <div data-pin-slot="6" class="h-11 rounded-lg bg-[#11190f] border border-[#455a3b] flex items-center justify-center text-lg font-bold text-[#e4c66d] transition"></div>
+              <div data-pin-slot="7" class="h-11 rounded-lg bg-[#11190f] border border-[#455a3b] flex items-center justify-center text-lg font-bold text-[#e4c66d] transition"></div>
+            </div>
+
+            <!-- ข้อความแจ้งเตือนรหัสผิด / เครือข่าย -->
+            <div id="pinErrorBox" class="hidden p-2.5 rounded-xl bg-red-950/80 border border-red-500/50 text-red-200 text-xs text-center"></div>
+
+            <!-- ปุ่มลองเชื่อมต่อเซสชันเดิมอีกครั้ง (กรณีเน็ตหลุดชั่วคราวตอนเปิดหน้า) -->
+            <div id="pinRetrySessionBox" class="hidden text-center">
+              <button
+                type="button"
+                onclick="initAuthGate()"
+                class="px-3 py-1.5 rounded-lg bg-[#253520] hover:bg-[#2f4429] border border-[#c9a23f]/50 text-[#e4c66d] text-xs font-medium transition"
+              >
+                ลองตรวจสอบเซสชันเดิมอีกครั้ง
+              </button>
+            </div>
+          </div>
+
+          <!-- แป้นพิมพ์ตัวเลขสไตล์ Tactical -->
+          <div class="grid grid-cols-3 gap-2.5">
+            <button type="button" onclick="appendPinDigit('1')" class="pin-key h-14 rounded-xl bg-[#253520] hover:bg-[#2f4429] active:scale-95 border border-[#3f5736] text-white text-xl font-semibold shadow-sm transition">1</button>
+            <button type="button" onclick="appendPinDigit('2')" class="pin-key h-14 rounded-xl bg-[#253520] hover:bg-[#2f4429] active:scale-95 border border-[#3f5736] text-white text-xl font-semibold shadow-sm transition">2</button>
+            <button type="button" onclick="appendPinDigit('3')" class="pin-key h-14 rounded-xl bg-[#253520] hover:bg-[#2f4429] active:scale-95 border border-[#3f5736] text-white text-xl font-semibold shadow-sm transition">3</button>
+
+            <button type="button" onclick="appendPinDigit('4')" class="pin-key h-14 rounded-xl bg-[#253520] hover:bg-[#2f4429] active:scale-95 border border-[#3f5736] text-white text-xl font-semibold shadow-sm transition">4</button>
+            <button type="button" onclick="appendPinDigit('5')" class="pin-key h-14 rounded-xl bg-[#253520] hover:bg-[#2f4429] active:scale-95 border border-[#3f5736] text-white text-xl font-semibold shadow-sm transition">5</button>
+            <button type="button" onclick="appendPinDigit('6')" class="pin-key h-14 rounded-xl bg-[#253520] hover:bg-[#2f4429] active:scale-95 border border-[#3f5736] text-white text-xl font-semibold shadow-sm transition">6</button>
+
+            <button type="button" onclick="appendPinDigit('7')" class="pin-key h-14 rounded-xl bg-[#253520] hover:bg-[#2f4429] active:scale-95 border border-[#3f5736] text-white text-xl font-semibold shadow-sm transition">7</button>
+            <button type="button" onclick="appendPinDigit('8')" class="pin-key h-14 rounded-xl bg-[#253520] hover:bg-[#2f4429] active:scale-95 border border-[#3f5736] text-white text-xl font-semibold shadow-sm transition">8</button>
+            <button type="button" onclick="appendPinDigit('9')" class="pin-key h-14 rounded-xl bg-[#253520] hover:bg-[#2f4429] active:scale-95 border border-[#3f5736] text-white text-xl font-semibold shadow-sm transition">9</button>
+
+            <button type="button" onclick="clearPinInput()" class="pin-key h-14 rounded-xl bg-[#1a2417] hover:bg-[#243220] active:scale-95 border border-[#36482f] text-stone-300 text-xs font-medium transition">ล้าง</button>
+            <button type="button" onclick="appendPinDigit('0')" class="pin-key h-14 rounded-xl bg-[#253520] hover:bg-[#2f4429] active:scale-95 border border-[#3f5736] text-white text-xl font-semibold shadow-sm transition">0</button>
+            <button type="button" onclick="backspacePinDigit()" class="pin-key h-14 rounded-xl bg-[#1a2417] hover:bg-[#243220] active:scale-95 border border-[#36482f] text-stone-300 flex items-center justify-center transition" aria-label="ลบตัวเลข">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2M3 12l6.414 6.414a2 2 0 001.414.586H19a2 2 0 002-2V7a2 2 0 00-2-2h-8.172a2 2 0 00-1.414.586L3 12z" />
+              </svg>
+            </button>
+          </div>
+
+          <!-- ปุ่มยืนยันรหัสผ่าน -->
+          <button
+            type="button"
+            id="btnSubmitPin"
+            onclick="submitPinVerification()"
+            disabled
+            class="w-full py-3.5 px-4 rounded-xl bg-[#c9a23f] hover:bg-[#b89132] disabled:bg-[#2f3d2a] disabled:text-stone-400 disabled:cursor-not-allowed text-[#141d11] font-bold text-sm shadow-lg flex items-center justify-center gap-2 transition"
+          >
+            <span id="pinSubmitSpinner" class="spinner hidden"></span>
+            <span id="pinSubmitText">ยืนยันรหัสผ่านเข้าสู่ระบบ</span>
+          </button>
+
+          <p class="text-[11px] text-center text-stone-400">
+            รองรับการกดตัวเลขบนหน้าจอหรือพิมพ์จากแป้นพิมพ์ • เซสชันมีอายุ 24 ชั่วโมง
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =========================================================================
+       หน้าหลักของระบบ (ซ่อนไว้จนกว่าจะยืนยันรหัส PIN ผ่าน Server)
+  ========================================================================== -->
+  <div id="appShell" class="hidden pb-16">
+
+    <!-- Sticky Military Command Header & Tab Bar -->
+    <header id="appHeader" class="tactical-header sticky top-0 z-30 border-b-2 border-[#c9a23f] shadow-md text-white">
+      <div class="max-w-3xl mx-auto px-4 pt-3 pb-3">
+        <div class="flex items-center justify-between gap-2 mb-3">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-11 h-11 rounded-xl bg-[#273a20] border border-[#c9a23f]/80 text-[#e4c66d] flex items-center justify-center shadow-sm shrink-0">
+              <svg class="w-7 h-7" viewBox="0 0 64 64" fill="none">
+                <path d="M32 6L52 14V30C52 44 43.2 53.5 32 58C20.8 53.5 12 44 12 30V14L32 6Z" stroke="currentColor" stroke-width="3.2" fill="#172213" />
+                <path d="M32 17L35.2 24L42.8 25L37.2 30.2L38.6 37.8L32 34.1L25.4 37.8L26.8 30.2L21.2 25L28.8 24L32 17Z" fill="currentColor" />
+              </svg>
+            </div>
+            <div class="min-w-0">
+              <h1 class="text-sm sm:text-base font-bold leading-tight text-white tracking-wide truncate">
+                ฝ่ายสารสนเทศ กรมทหารราบที่ 3
+              </h1>
+              <p class="text-xs font-medium text-[#e4c66d] mt-0.5 truncate">
+                ระบบจัดการภาพถ่าย
+              </p>
+            </div>
+          </div>
+
+          <!-- ปุ่มล็อกหน้าจอ -->
+          <button
+            type="button"
+            onclick="lockAppNow()"
+            title="ล็อกหน้าจอและออกจากเซสชัน"
+            class="shrink-0 px-3 py-1.5 rounded-lg bg-[#283a22] hover:bg-[#32492a] border border-[#c9a23f]/50 text-[#e4c66d] text-xs font-medium flex items-center gap-1.5 transition"
+          >
+            <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+            </svg>
+            <span>ล็อก</span>
+          </button>
+        </div>
+
+        <!-- Tab Navigation (บังคับ 1 บรรทัดเสมอ ไม่ตัดคำบนจอมือถือ) -->
+        <nav class="grid grid-cols-2 gap-1.5 p-1 bg-[#121a0f]/80 border border-[#3a4f32] rounded-xl" role="tablist">
+          <button
+            id="tabBtnUpload"
+            type="button"
+            onclick="switchTab('upload')"
+            class="flex items-center justify-center gap-1.5 sm:gap-2 py-2.5 px-2 sm:px-3 rounded-lg text-xs sm:text-sm font-semibold whitespace-nowrap transition-all bg-[#c9a23f] text-[#141d11] shadow-sm"
+          >
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+            </svg>
+            <span>ส่งภาพถ่าย</span>
+          </button>
+
+          <button
+            id="tabBtnDownload"
+            type="button"
+            onclick="switchTab('download')"
+            class="flex items-center justify-center gap-1.5 sm:gap-2 py-2.5 px-2 sm:px-3 rounded-lg text-xs sm:text-sm font-medium whitespace-nowrap transition-all text-[#c9d3c0] hover:text-white"
+          >
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+            </svg>
+            <span>คลังภาพ / ดาวน์โหลด</span>
+          </button>
+        </nav>
+      </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="max-w-3xl mx-auto px-4 pt-5">
+
+      <!-- =========================================================
+           TAB 1: หน้าส่งภาพถ่าย (UPLOAD)
+      ========================================================== -->
+      <section id="panelUpload" class="space-y-4">
+        <div class="bg-white rounded-2xl shadow-sm border border-[#cfd6c6] border-t-4 border-t-[#2b3f24] p-4 sm:p-6">
+          <div class="mb-5 pb-3 border-b border-[#e4e8de]">
+            <h2 class="text-base sm:text-lg font-bold text-[#1d2b18] flex items-center gap-2">
+              <span class="w-2 h-5 rounded-sm bg-[#c9a23f] inline-block shrink-0"></span>
+              ส่งภาพถ่าย / วิดีโอเข้าคลังกลางหน่วย
+            </h2>
+            <p class="text-xs text-stone-500 mt-1">ระบบจะตั้งชื่อไฟล์เป็น <span class="font-semibold text-[#2b3f24]">[ชื่อผู้ส่ง]_[ชื่อไฟล์ต้นฉบับ]</span> ให้อัตโนมัติ</p>
+          </div>
+
+          <!-- Success Banner -->
+          <div id="uploadSuccessBanner" class="hidden mb-5 p-4 rounded-xl bg-[#eaf3e6] border border-[#9ab88f] text-[#1d3616] text-sm">
+            <div class="flex items-start gap-2.5">
+              <svg class="w-5 h-5 text-[#2b5820] shrink-0 mt-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+              <div id="uploadSuccessText" class="flex-1"></div>
+            </div>
+          </div>
+
+          <form id="uploadForm" class="space-y-4" novalidate>
+            <!-- ชื่อผู้ส่ง -->
+            <div>
+              <label for="senderName" class="block text-sm font-semibold text-[#23321d] mb-1.5">
+                ยศ - ชื่อผู้ส่ง / ชุดปฏิบัติการ <span class="text-red-600">*</span>
+              </label>
+              <input
+                type="text"
+                id="senderName"
+                required
+                placeholder="เช่น จ.ส.อ.สมชาย หรือ ชุดถ่ายภาพ ร.3"
+                class="w-full rounded-xl border border-[#c5ceba] bg-[#fafbf8] px-3.5 py-2.5 text-sm focus:border-[#2b3f24] focus:bg-white focus:ring-2 focus:ring-[#c9a23f]/40 outline-none transition"
+              />
+            </div>
+
+            <!-- Dropdown เลือกโฟลเดอร์งาน -->
+            <div>
+              <div class="flex items-center justify-between mb-1.5">
+                <label for="folderSelect" class="block text-sm font-semibold text-[#23321d]">
+                  เลือกภารกิจ / โฟลเดอร์งาน <span class="text-red-600">*</span>
+                </label>
+                <button
+                  type="button"
+                  id="btnRefreshRecent"
+                  onclick="loadRecentFolders()"
+                  class="text-xs font-medium text-[#2b3f24] hover:text-[#141d11] disabled:opacity-50 disabled:cursor-not-allowed bg-[#edf1e7] px-2.5 py-1 rounded-lg flex items-center gap-1 transition"
+                >
+                  <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                  </svg>
+                  รีเฟรชรายการ
+                </button>
+              </div>
+              <select
+                id="folderSelect"
+                required
+                class="w-full rounded-xl border border-[#c5ceba] bg-[#fafbf8] px-3.5 py-2.5 text-sm focus:border-[#2b3f24] focus:bg-white focus:ring-2 focus:ring-[#c9a23f]/40 outline-none transition"
+              >
+                <option value="" disabled selected>กำลังโหลดรายการโฟลเดอร์ล่าสุด...</option>
+              </select>
+            </div>
+
+            <!-- ช่องกรอกชื่องานใหม่ -->
+            <div id="newJobNameWrapper" class="hidden p-3.5 rounded-xl bg-[#f4f1e4] border border-[#d6c286] space-y-2">
+              <label for="newJobName" class="block text-sm font-semibold text-[#2e2611]">
+                ชื่อภารกิจ / กิจกรรมใหม่ <span class="text-red-600">*</span>
+              </label>
+              <input
+                type="text"
+                id="newJobName"
+                placeholder="เช่น พิธีตรวจเยี่ยมหน่วย / ฝึกภาคสนาม ร.3"
+                class="w-full rounded-xl border border-[#cfb76e] bg-white px-3.5 py-2.5 text-sm focus:border-[#2b3f24] focus:ring-2 focus:ring-[#c9a23f]/40 outline-none transition"
+              />
+              <p class="text-xs text-[#54461d]">
+                ชื่อโฟลเดอร์ที่จะสร้าง: <span id="folderNamePreview" class="font-bold text-[#1e2c19]"></span>
+              </p>
+            </div>
+
+            <!-- เลือกไฟล์ -->
+            <div>
+              <label class="block text-sm font-semibold text-[#23321d] mb-1.5">
+                เลือกภาพถ่าย / วิดีโอ (เลือกได้หลายไฟล์พร้อมกัน) <span class="text-red-600">*</span>
+              </label>
+
+              <label
+                for="fileInput"
+                id="dropZone"
+                class="flex flex-col items-center justify-center w-full p-6 border-2 border-dashed border-[#b6c2a8] rounded-2xl bg-[#f5f7f2] hover:bg-[#ebf0e5] hover:border-[#2b3f24] cursor-pointer transition text-center"
+              >
+                <div class="w-12 h-12 rounded-xl bg-[#2b3f24] text-[#e4c66d] flex items-center justify-center mb-2.5 shadow-sm">
+                  <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+                  </svg>
+                </div>
+                <span class="text-sm font-semibold text-[#1e2b19]">แตะเพื่อเลือกรูปภาพ วิดีโอ หรือเอกสาร</span>
+                <span class="text-xs text-stone-500 mt-1">รองรับการเลือกหลายไฟล์ และไฟล์ขนาดใหญ่แบบ Chunk อัตโนมัติ</span>
+                <input id="fileInput" type="file" multiple class="hidden" />
+              </label>
+
+              <!-- รายการไฟล์ที่เลือก -->
+              <div id="selectedFilesContainer" class="hidden mt-3 space-y-2">
+                <div class="flex items-center justify-between text-xs text-stone-600">
+                  <span id="selectedFilesSummary" class="font-semibold text-[#23321d]"></span>
+                  <button type="button" onclick="clearSelectedFiles()" class="text-red-700 hover:underline font-medium">ล้างไฟล์ทั้งหมด</button>
+                </div>
+                <ul id="selectedFilesList" class="divide-y divide-stone-100 border border-[#cfd6c6] rounded-xl bg-white max-h-56 overflow-y-auto"></ul>
+              </div>
+            </div>
+
+            <!-- Progress Bar ระหว่างอัปโหลด -->
+            <div id="uploadProgressBox" class="hidden p-4 rounded-xl bg-[#f4f6f0] border border-[#cfd6c6] space-y-2">
+              <div class="flex items-center justify-between text-xs font-semibold text-[#1e2b19]">
+                <span id="uploadProgressStatus" class="truncate pr-2">กำลังเตรียมอัปโหลด...</span>
+                <span id="uploadProgressPercent" class="text-[#2b3f24] shrink-0">0%</span>
+              </div>
+              <div class="w-full h-2.5 bg-[#d9e0d1] rounded-full overflow-hidden">
+                <div id="uploadProgressBar" class="h-full bg-[#2b3f24] rounded-full transition-all duration-200" style="width: 0%"></div>
+              </div>
+              <p id="uploadFileSubStatus" class="text-[11px] text-stone-500 truncate"></p>
+            </div>
+
+            <!-- ปุ่มอัปโหลด -->
+            <button
+              type="submit"
+              id="uploadBtn"
+              class="w-full py-3.5 px-4 rounded-xl bg-[#2b3f24] hover:bg-[#1f301a] active:scale-[0.99] disabled:bg-stone-400 disabled:cursor-not-allowed text-white font-semibold text-sm shadow-md border-b-2 border-[#c9a23f] flex items-center justify-center gap-2 transition"
+            >
+              <span id="uploadBtnSpinner" class="spinner hidden"></span>
+              <span id="uploadBtnText">อัปโหลดไฟล์เข้าคลังหน่วย</span>
+            </button>
+          </form>
+        </div>
+      </section>
+
+      <!-- =========================================================
+           TAB 2: คลังภาพและดาวน์โหลด (DOWNLOAD & SAVE TO PHOTOS)
+      ========================================================== -->
+      <section id="panelDownload" class="hidden space-y-4">
+        <!-- Filter Card -->
+        <div class="bg-white rounded-2xl shadow-sm border border-[#cfd6c6] border-t-4 border-t-[#2b3f24] p-4 sm:p-5 space-y-4">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h2 class="text-base sm:text-lg font-bold text-[#1d2b18] flex items-center gap-2">
+                <span class="w-2 h-5 rounded-sm bg-[#c9a23f] inline-block shrink-0"></span>
+                คลังภาพถ่าย &amp; บันทึกลงมือถือ
+              </h2>
+              <p class="text-xs text-stone-500 mt-0.5">เลือกเดือนและภารกิจ เพื่อดูภาพหรือบันทึกลงแอพภาพถ่าย</p>
+            </div>
+            <button
+              type="button"
+              onclick="loadMonthFolders(true)"
+              class="text-xs text-[#2b3f24] hover:text-[#141d11] bg-[#edf1e7] border border-[#cfd6c6] px-3 py-1.5 rounded-lg font-medium flex items-center gap-1 shrink-0 transition"
+            >
+              <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+              </svg>
+              รีเฟรช
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <!-- Dropdown เลือกเดือน -->
+            <div>
+              <label for="monthSelect" class="block text-xs font-semibold text-[#2b3f24] mb-1">1. เลือกเดือน</label>
+              <select
+                id="monthSelect"
+                class="w-full rounded-xl border border-[#c5ceba] bg-[#fafbf8] px-3.5 py-2.5 text-sm focus:border-[#2b3f24] focus:bg-white focus:ring-2 focus:ring-[#c9a23f]/40 outline-none transition"
+              >
+                <option value="">-- เลือกโฟลเดอร์เดือน --</option>
+              </select>
+            </div>
+
+            <!-- Dropdown เลือกวันที่/ชื่องาน -->
+            <div>
+              <label for="jobSelect" class="block text-xs font-semibold text-[#2b3f24] mb-1">2. เลือกวันที่ / ภารกิจ</label>
+              <select
+                id="jobSelect"
+                disabled
+                class="w-full rounded-xl border border-[#c5ceba] bg-[#fafbf8] disabled:bg-stone-100 disabled:text-stone-400 px-3.5 py-2.5 text-sm focus:border-[#2b3f24] focus:bg-white focus:ring-2 focus:ring-[#c9a23f]/40 outline-none transition"
+              >
+                <option value="">-- กรุณาเลือกเดือนก่อน --</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- Toolbar สำหรับบันทึก/ดาวน์โหลดหลายไฟล์ (คำนวณ top อัตโนมัติจากความสูง Header) -->
+        <div id="downloadToolbar" style="top: 140px;" class="hidden sticky z-20 bg-white/95 backdrop-blur rounded-2xl shadow-sm border border-[#c5ceba] p-3 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <button
+              type="button"
+              id="btnToggleSelectAll"
+              onclick="toggleSelectAllFiles()"
+              class="px-3 py-1.5 rounded-lg border border-[#b9c4ab] text-xs font-semibold text-[#23321d] hover:bg-[#edf1e7] transition"
+            >
+              เลือกทั้งหมด
+            </button>
+            <span id="fileCountLabel" class="text-xs text-stone-500 font-medium"></span>
+          </div>
+
+          <button
+            type="button"
+            id="btnDownloadSelected"
+            disabled
+            onclick="handleBatchSaveSelected()"
+            class="px-4 py-2 rounded-xl bg-[#2b3f24] hover:bg-[#1f301a] disabled:bg-stone-300 disabled:cursor-not-allowed text-[#e4c66d] disabled:text-stone-500 text-xs font-semibold flex items-center gap-1.5 shadow-sm transition"
+          >
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+            </svg>
+            <span id="btnDownloadSelectedText">บันทึกลงแอพภาพถ่าย (0)</span>
+          </button>
+        </div>
+
+        <!-- Loading State สำหรับรายการไฟล์ -->
+        <div id="filesLoadingState" class="hidden py-12 flex flex-col items-center justify-center text-stone-500 gap-3">
+          <div class="spinner-olive"></div>
+          <span class="text-sm">กำลังโหลดรายการภาพถ่าย...</span>
+        </div>
+
+        <!-- Empty State -->
+        <div id="filesEmptyState" class="bg-white rounded-2xl border border-[#cfd6c6] p-10 text-center text-stone-400">
+          <svg class="w-12 h-12 mx-auto mb-2 text-[#b8c2ab]" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
+          </svg>
+          <p id="filesEmptyText" class="text-sm">กรุณาเลือกเดือนและโฟลเดอร์งานเพื่อดูภาพถ่าย</p>
+        </div>
+
+        <!-- Grid แสดงไฟล์รูปภาพ/วิดีโอ -->
+        <div id="filesGrid" class="hidden grid grid-cols-2 sm:grid-cols-3 gap-3"></div>
+      </section>
+
+      <!-- Footer -->
+      <footer class="mt-8 text-center text-[11px] text-stone-500">
+        ฝ่ายสารสนเทศ กรมทหารราบที่ 3 • ระบบจัดการภาพถ่ายภายในหน่วย
+      </footer>
+    </main>
+  </div>
+
+  <!-- Preview Modal (แสดงตัวอย่างภาพ/วิดีโอ/เอกสารผ่าน Authenticated GAS Proxy) -->
+  <div id="previewModal" class="hidden fixed inset-0 z-40 bg-[#0d140b]/85 backdrop-blur-sm flex items-center justify-center p-4" onclick="closePreviewModal()">
+    <div class="bg-white rounded-2xl overflow-hidden w-full max-w-2xl shadow-2xl border border-[#c9a23f]/40 flex flex-col max-h-[92vh]" onclick="event.stopPropagation()">
+      <div class="flex items-center justify-between px-4 py-3 bg-[#1b2717] text-white border-b border-[#c9a23f]/50">
+        <h3 id="previewTitle" class="text-sm font-semibold truncate pr-3"></h3>
+        <button type="button" onclick="closePreviewModal()" class="p-1.5 rounded-lg hover:bg-white/10 text-stone-300 shrink-0" aria-label="ปิดหน้าต่างตัวอย่าง">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+      <div id="previewBody" class="bg-black flex-1 flex items-center justify-center min-h-[280px] overflow-hidden relative"></div>
+      <div id="previewHintBar" class="hidden px-4 py-1.5 bg-[#f4f1e4] text-[#4c3f18] text-[11px] text-center border-t border-[#e2d4a5]">
+        แตะปุ่ม "บันทึกลงแอพภาพถ่าย" ด้านล่างเพื่อบันทึกไฟล์ต้นฉบับความละเอียดเต็ม
+      </div>
+      <div class="px-4 py-3 border-t border-[#d8dfd0] flex flex-wrap items-center justify-between gap-2 bg-[#f5f7f2]">
+        <span id="previewMeta" class="text-xs text-stone-500"></span>
+        <div class="flex items-center gap-2">
+          <button
+            id="previewSavePhotosBtn"
+            type="button"
+            onclick="savePreviewedFileToPhotos()"
+            class="px-4 py-2 rounded-xl bg-[#2b3f24] hover:bg-[#1f301a] text-[#e4c66d] text-xs font-semibold flex items-center gap-1.5 shadow-sm transition"
+          >
+            <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+            </svg>
+            <span id="previewSavePhotosLabel">บันทึกลงแอพภาพถ่าย</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Save-to-Photos Modal / Bottom Sheet (Web Share 2-Step + ZIP + Per-File Blob Download) -->
+  <div id="saveModal" class="hidden fixed inset-0 z-50 bg-[#0d140b]/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white rounded-t-3xl sm:rounded-2xl w-full max-w-md shadow-2xl border-t-2 border-[#c9a23f] overflow-hidden flex flex-col max-h-[90vh]">
+      <div class="flex items-center justify-between px-5 py-4 bg-[#1b2717] text-white border-b border-[#c9a23f]/40">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-8 h-8 rounded-lg bg-[#2b3f24] border border-[#c9a23f]/60 text-[#e4c66d] flex items-center justify-center shrink-0">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+            </svg>
+          </div>
+          <h3 id="saveModalTitle" class="text-sm font-semibold truncate">เตรียมบันทึกลงแอพภาพถ่าย</h3>
+        </div>
+        <button
+          type="button"
+          onclick="cancelAndCloseSaveModal()"
+          class="p-1.5 rounded-lg hover:bg-white/10 text-stone-300 shrink-0"
+          aria-label="ปิด"
+        >
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="p-5 overflow-y-auto space-y-4">
+        <!-- State 1: กำลังดึงไฟล์จาก Drive -->
+        <div id="saveStateLoading" class="space-y-3">
+          <div class="flex items-center justify-between text-xs font-semibold text-[#1e2b19]">
+            <span id="saveProgressText" class="truncate pr-2">กำลังดึงไฟล์ต้นฉบับจาก Drive...</span>
+            <span id="saveProgressPercent" class="text-[#2b3f24] shrink-0">0%</span>
+          </div>
+          <div class="w-full h-2.5 bg-[#d9e0d1] rounded-full overflow-hidden">
+            <div id="saveProgressBar" class="h-full bg-[#2b3f24] rounded-full transition-all duration-200" style="width: 0%"></div>
+          </div>
+          <p id="saveProgressDetail" class="text-xs text-stone-500 truncate"></p>
+          <button
+            type="button"
+            onclick="cancelAndCloseSaveModal()"
+            class="w-full py-2.5 rounded-xl border border-[#c5ceba] text-stone-600 hover:bg-stone-50 text-xs font-medium transition"
+          >
+            ยกเลิก
+          </button>
+        </div>
+
+        <!-- State 2: พร้อมบันทึกลงแอพภาพถ่าย / ดาวน์โหลด -->
+        <div id="saveStateReady" class="hidden space-y-4">
+          <div class="p-3.5 rounded-xl bg-[#edf4ea] border border-[#b0c8a5] text-[#1c3115] text-xs space-y-1">
+            <p id="saveReadySummary" class="font-bold text-sm text-[#1c3115]"></p>
+            <p id="saveReadyGuide" class="leading-relaxed text-[#294420]"></p>
+          </div>
+
+          <div id="saveFallbackImageBox" class="hidden space-y-2">
+            <div class="rounded-xl overflow-hidden bg-black border border-[#cfd6c6] flex items-center justify-center max-h-[45vh]">
+              <img id="saveFallbackImg" src="" alt="รูปต้นฉบับ" class="saveable-img max-h-[45vh] w-auto object-contain" />
+            </div>
+            <p class="text-xs text-center text-[#2b3f24] font-semibold">
+              แตะค้างที่รูปด้านบน แล้วเลือก "บันทึกลงในแอพภาพถ่าย" (Save to Photos)
+            </p>
+          </div>
+
+          <div id="saveReadyActions" class="space-y-2.5">
+            <button
+              id="btnTriggerNativeShare"
+              type="button"
+              onclick="triggerNativeShareNow()"
+              class="hidden w-full py-3.5 px-4 rounded-xl bg-[#2b3f24] hover:bg-[#1f301a] active:scale-[0.99] disabled:opacity-60 disabled:cursor-not-allowed text-[#e4c66d] font-bold text-sm shadow-md border-b-2 border-[#c9a23f] flex items-center justify-center gap-2 transition"
+            >
+              <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+              </svg>
+              <span id="btnTriggerNativeShareText">แตะเพื่อบันทึกลงแอพภาพถ่าย</span>
+            </button>
+
+            <button
+              id="btnTriggerBlobDownload"
+              type="button"
+              onclick="triggerPrimaryDownloadAction()"
+              class="w-full py-3 px-4 rounded-xl border border-[#c5ceba] bg-white hover:bg-[#f4f6f0] disabled:opacity-60 disabled:cursor-not-allowed text-stone-700 font-medium text-xs flex items-center justify-center gap-2 transition"
+            >
+              <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+              </svg>
+              <span id="btnTriggerBlobDownloadText">ดาวน์โหลดลงเครื่อง / แอพไฟล์</span>
+            </button>
+          </div>
+
+          <!-- รายการปุ่มแตะบันทึกรายไฟล์ (เมื่อเลือกหลายไฟล์ เพื่อให้ Android / iOS / Desktop กดโหลดแยกได้ทันทีโดยไม่โดนเบราว์เซอร์บล็อก) -->
+          <div id="saveIndividualFilesBox" class="hidden space-y-2">
+            <p class="text-[11px] font-semibold text-stone-600">หรือแตะบันทึกทีละไฟล์โดยตรง:</p>
+            <ul id="saveIndividualFilesList" class="divide-y divide-stone-100 border border-[#cfd6c6] rounded-xl bg-[#fafbf8] max-h-44 overflow-y-auto"></ul>
+          </div>
+
+          <!-- แจ้งเตือนไฟล์เอกสารแยกต่างหาก (iOS Mixed Media + Docs) -->
+          <div id="saveNonMediaNotice" class="hidden p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs space-y-2">
+            <p id="saveNonMediaText"></p>
+            <button
+              type="button"
+              onclick="prepareNonMediaExtrasFlow()"
+              class="px-3 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white font-medium text-xs transition"
+            >
+              ดึงและดาวน์โหลดไฟล์เอกสารที่เหลือ
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /* =========================================================================
+     * การตั้งค่า API Backend (Google Apps Script Web App URL)
+     * หมายเหตุ: ไม่มีการเก็บรหัส PIN ไว้ในไฟล์หน้าเว็บนี้ การตรวจสอบทำฝั่ง Server ทั้งหมด
+     * ========================================================================= */
+    const DEFAULT_APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwrcTTRZzTPj_K8J4qCgeN0yMQFuz4NXQVgyVfCpB_gwsGjK4_zzxSGXEGYjN0gm7Ca/exec';
+
+    const PIN_LENGTH = 8;
+    const STORAGE_TOKEN_KEY = '3bpic_session_token';
+    const STORAGE_EXP_KEY = '3bpic_session_exp';
+    const STORAGE_CLIENT_ID_KEY = '3bpic_client_id';
+
+    const SMALL_FILE_THRESHOLD = 4 * 1024 * 1024;        // Upload: <= 4 MB ใช้ Base64
+    const CHUNK_SIZE = 2 * 1024 * 1024;                  // Upload: Chunk 2 MB (8 x 256 KiB)
+    const SINGLE_DOWNLOAD_THRESHOLD = 5 * 1024 * 1024;   // Download: <= 5 MB โหลดครั้งเดียว
+    const DOWNLOAD_CHUNK_SIZE = 3 * 1024 * 1024;         // Download: Chunk 3 MB
+    const MOBILE_MEMORY_CAP_BYTES = 80 * 1024 * 1024;    // ป้องกันมือถือ RAM เต็ม (80 MB)
+    const DESKTOP_MEMORY_CAP_BYTES = 150 * 1024 * 1024;  // ป้องกันเบราว์เซอร์ Desktop RAM เต็ม (150 MB)
+    const THUMB_BATCH_SIZE = 8;
+    const BLOB_REVOKE_DELAY_MS = 60000;                  // คง Blob URL ไว้ 60 วินาทีให้เบราว์เซอร์เขียนไฟล์เสร็จ
+
+    // ตรวจจับแพลตฟอร์มและสภาพแวดล้อม
+    const UA = navigator.userAgent || '';
+    const isIOS = /iPad|iPhone|iPod/.test(UA) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const isAndroid = /Android/i.test(UA);
+    const isMobile = isIOS || isAndroid;
+    const isLineBrowser = /Line\//i.test(UA);
+    const isInAppBrowser = isLineBrowser || /FBAN|FBAV|Instagram|MicroMessenger/i.test(UA);
+    const isInGAS = typeof google !== 'undefined' && !!(google.script && google.script.run);
+
+    let activeApiUrl = resolveApiUrl();
+    let activeTab = 'upload';
+
+    // State ระบบยืนยัน PIN
+    let pinBuffer = '';
+    let isVerifyingPin = false;
+    let activeSessionToken = '';
+    let appInitialized = false;
+
+    // State แท็บส่งงาน
+    let selectedFiles = [];
+    let isUploading = false;
+    let uploadAbortGeneration = 0;
+    let uploadHideProgressTimer = null;
+    let recentFoldersReqId = 0;
+
+    // State แท็บดาวน์โหลด
+    let monthsLoaded = false;
+    let currentFiles = [];
+    let selectedDownloadIds = new Set();
+    let monthFoldersReqId = 0;
+    let jobsByMonthReqId = 0;
+    let filesInFolderReqId = 0;
+    let thumbBatchReqId = 0;
+    const thumbnailCache = new Map();
+
+    // State Preview Modal
+    let previewedFile = null;
+    let previewReqId = 0;
+    let previewAbortController = null;
+    let previewVideoBlobUrl = '';
+
+    // State หน้าต่าง Save-to-Photos
+    let saveJobId = 0;
+    let saveCancelled = false;
+    let saveAbortController = null;
+    let saveModalAutoCloseTimer = null;
+    let preparedMediaFiles = [];
+    let preparedAllFiles = [];
+    let preparedShareFiles = [];
+    let preparedNonMediaMetas = [];
+    let activeFallbackBlobUrls = [];
+    let isSharing = false;
+    let isDownloadingBlob = false;
+
+    function resolveApiUrl() {
+      if (isInGAS) return '';
+      // ป้องกันการ Hijack Backend ผ่าน ?api= หรือ localStorage เมื่อมี DEFAULT_APPS_SCRIPT_URL ที่ถูกต้องแล้ว
+      if (isValidAppsScriptUrl(DEFAULT_APPS_SCRIPT_URL)) {
+        return DEFAULT_APPS_SCRIPT_URL;
+      }
+      try {
+        const stored = (localStorage.getItem('3bpic_api_url') || '').trim();
+        if (isValidAppsScriptUrl(stored)) return stored;
+      } catch (_) {}
+      return '';
+    }
+
+    function isValidAppsScriptUrl(url) {
+      return /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,}\/exec$/.test(url || '');
+    }
+
+    function getClientId() {
+      try {
+        let cid = localStorage.getItem(STORAGE_CLIENT_ID_KEY);
+        if (!cid) {
+          cid = (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
+            ? crypto.randomUUID()
+            : ('cid-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12));
+          localStorage.setItem(STORAGE_CLIENT_ID_KEY, cid);
+        }
+        return cid;
+      } catch (_) {
+        return 'ephemeral-client';
+      }
+    }
+
+    function saveManualApiUrl() {
+      if (isValidAppsScriptUrl(DEFAULT_APPS_SCRIPT_URL)) {
+        document.getElementById('apiConfigBanner').classList.add('hidden');
+        return;
+      }
+      const input = document.getElementById('apiConfigInput');
+      const val = (input.value || '').trim();
+      if (!isValidAppsScriptUrl(val)) {
+        showToast('รูปแบบ URL ไม่ถูกต้อง ต้องขึ้นต้นด้วย https://script.google.com/macros/s/... และลงท้ายด้วย /exec', 'error');
+        return;
+      }
+      activeApiUrl = val;
+      try { localStorage.setItem('3bpic_api_url', val); } catch (_) {}
+      document.getElementById('apiConfigBanner').classList.add('hidden');
+      showToast('บันทึก Backend URL สำเร็จ', 'success');
+      if (activeSessionToken) {
+        loadRecentFolders();
+      }
+    }
+
+    function dismissInAppBanner() {
+      document.getElementById('inAppBrowserBanner').classList.add('hidden');
+      syncStickyOffsets();
+    }
+
+    function syncStickyOffsets() {
+      const header = document.getElementById('appHeader');
+      const toolbar = document.getElementById('downloadToolbar');
+      if (!header || !toolbar) return;
+      const h = header.offsetHeight;
+      if (h > 0) {
+        toolbar.style.top = (h + 8) + 'px';
+      }
+    }
+
+    function setupStickyObserver() {
+      const header = document.getElementById('appHeader');
+      if (header && typeof ResizeObserver !== 'undefined') {
+        const ro = new ResizeObserver(() => syncStickyOffsets());
+        ro.observe(header);
+      }
+      window.addEventListener('resize', syncStickyOffsets);
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      setupEnvironmentBanners();
+      setupStickyObserver();
+      bindFormEvents();
+      bindPinKeyboardEvents();
+      bindGlobalModalEvents();
+      updateFolderPreview();
+      updateDownloadToolbar();
+      renderPinSlots();
+      initAuthGate();
+    });
+
+    /* =========================================================================
+     * PIN AUTHENTICATION GATE
+     * ========================================================================= */
+
+    function initAuthGate() {
+      let savedToken = '';
+      let savedExp = 0;
+      try {
+        savedToken = localStorage.getItem(STORAGE_TOKEN_KEY) || '';
+        savedExp = Number(localStorage.getItem(STORAGE_EXP_KEY) || '0');
+      } catch (_) {}
+
+      const retryBox = document.getElementById('pinRetrySessionBox');
+      retryBox.classList.add('hidden');
+
+      if (savedToken && savedExp > Date.now() && (isInGAS || activeApiUrl)) {
+        activeSessionToken = savedToken;
+        hidePinError();
+        setPinLoading(true, 'กำลังตรวจสอบเซสชันเดิม...');
+        runServer('checkSession')
+          .then(() => {
+            setPinLoading(false);
+            unlockAppShell();
+          })
+          .catch((err) => {
+            setPinLoading(false);
+            if (err && err.isAuthError) {
+              clearStoredSession();
+              showPinLockScreen();
+            } else {
+              // เน็ตหลุดหรือเซิร์ฟเวอร์ขัดข้องชั่วคราว — คง Token ไว้และให้ผู้ใช้กดลองใหม่ได้
+              showPinError('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ชั่วคราว กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่');
+              retryBox.classList.remove('hidden');
+            }
+          });
+      } else {
+        clearStoredSession();
+        showPinLockScreen();
+      }
+    }
+
+    function showPinLockScreen(errorMsg) {
+      closePreviewModal();
+      cancelAndCloseSaveModal();
+
+      document.getElementById('appShell').classList.add('hidden');
+      document.getElementById('pinLockScreen').classList.remove('hidden');
+      document.getElementById('pinRetrySessionBox').classList.add('hidden');
+      pinBuffer = '';
+      renderPinSlots();
+      if (errorMsg) {
+        showPinError(errorMsg);
+      } else {
+        hidePinError();
+      }
+    }
+
+    function unlockAppShell() {
+      document.getElementById('pinLockScreen').classList.add('hidden');
+      document.getElementById('pinRetrySessionBox').classList.add('hidden');
+      document.getElementById('appShell').classList.remove('hidden');
+      requestAnimationFrame(syncStickyOffsets);
+
+      if (!appInitialized) {
+        appInitialized = true;
+      }
+
+      if (isInGAS || activeApiUrl) {
+        loadRecentFolders();
+        if (activeTab === 'download' && !monthsLoaded) {
+          loadMonthFolders(true);
+        }
+      }
+    }
+
+    function logoutSessionBestEffort(tokenToRevoke) {
+      if (!tokenToRevoke) return;
+      if (isInGAS) {
+        try {
+          google.script.run.withFailureHandler(() => {}).apiGateway('logout', [], tokenToRevoke);
+        } catch (_) {}
+        return;
+      }
+      if (!activeApiUrl) return;
+      fetch(activeApiUrl, {
+        method: 'POST',
+        redirect: 'follow',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'logout',
+          args: [],
+          token: tokenToRevoke
+        })
+      }).catch(() => {});
+    }
+
+    function lockAppNow() {
+      if (isUploading) {
+        showToast('กำลังอัปโหลดไฟล์อยู่ กรุณารอให้เสร็จสิ้นก่อนล็อกหน้าจอ', 'error');
+        return;
+      }
+
+      const tokenToRevoke = activeSessionToken;
+      uploadAbortGeneration += 1;
+      recentFoldersReqId += 1;
+      monthFoldersReqId += 1;
+      jobsByMonthReqId += 1;
+      filesInFolderReqId += 1;
+      thumbBatchReqId += 1;
+
+      clearStoredSession();
+      logoutSessionBestEffort(tokenToRevoke);
+
+      monthsLoaded = false;
+      thumbnailCache.clear();
+      resetDownloadDropdownsAndView();
+      resetUploadForm();
+      document.getElementById('uploadSuccessBanner').classList.add('hidden');
+      switchTab('upload');
+      showPinLockScreen();
+      showToast('ล็อกหน้าจอและออกจากเซสชันเรียบร้อยแล้ว', 'info');
+    }
+
+    function resetDownloadDropdownsAndView() {
+      const monthSelect = document.getElementById('monthSelect');
+      const jobSelect = document.getElementById('jobSelect');
+      monthSelect.innerHTML = '<option value="">-- เลือกโฟลเดอร์เดือน --</option>';
+      monthSelect.disabled = false;
+      jobSelect.innerHTML = '<option value="">-- กรุณาเลือกเดือนก่อน --</option>';
+      jobSelect.disabled = true;
+      resetDownloadFilesView('กรุณาเลือกเดือนและโฟลเดอร์งานเพื่อดูภาพถ่าย');
+    }
+
+    function clearStoredSession() {
+      activeSessionToken = '';
+      thumbnailCache.clear();
+      try {
+        localStorage.removeItem(STORAGE_TOKEN_KEY);
+        localStorage.removeItem(STORAGE_EXP_KEY);
+      } catch (_) {}
+    }
+
+    function bindPinKeyboardEvents() {
+      document.addEventListener('keydown', (e) => {
+        if (document.getElementById('pinLockScreen').classList.contains('hidden')) return;
+        if (isVerifyingPin) return;
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+        // อนุญาตให้พิมพ์ในช่องกรอก API URL หากแสดงอยู่
+        if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+
+        if (e.key >= '0' && e.key <= '9') {
+          e.preventDefault();
+          appendPinDigit(e.key);
+        } else if (e.key === 'Backspace') {
+          e.preventDefault();
+          backspacePinDigit();
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          clearPinInput();
+        } else if (e.key === 'Enter') {
+          // ป้องกันปุ่มตัวเลขที่โฟกัสอยู่กดซ้ำเมื่อกด Enter
+          e.preventDefault();
+          if (pinBuffer.length === PIN_LENGTH) {
+            submitPinVerification();
+          }
+        }
+      });
+
+      document.addEventListener('paste', (e) => {
+        if (document.getElementById('pinLockScreen').classList.contains('hidden')) return;
+        if (isVerifyingPin) return;
+        if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+
+        const clipboard = e.clipboardData || window.clipboardData;
+        if (!clipboard) return;
+        const pasted = clipboard.getData('text') || '';
+        const digits = pasted.replace(/\D/g, '').slice(0, PIN_LENGTH);
+        if (digits.length > 0) {
+          e.preventDefault();
+          pinBuffer = digits;
+          hidePinError();
+          renderPinSlots();
+          if (pinBuffer.length === PIN_LENGTH) {
+            submitPinVerification();
+          }
+        }
+      });
+    }
+
+    function bindGlobalModalEvents() {
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          const previewModal = document.getElementById('previewModal');
+          if (previewModal && !previewModal.classList.contains('hidden')) {
+            e.preventDefault();
+            closePreviewModal();
+          }
+        }
+      });
+    }
+
+    function appendPinDigit(digit) {
+      if (isVerifyingPin || pinBuffer.length >= PIN_LENGTH) return;
+      pinBuffer += String(digit);
+      hidePinError();
+      renderPinSlots();
+
+      if (pinBuffer.length === PIN_LENGTH) {
+        submitPinVerification();
+      }
+    }
+
+    function backspacePinDigit() {
+      if (isVerifyingPin || pinBuffer.length === 0) return;
+      pinBuffer = pinBuffer.slice(0, -1);
+      hidePinError();
+      renderPinSlots();
+    }
+
+    function clearPinInput() {
+      if (isVerifyingPin) return;
+      pinBuffer = '';
+      hidePinError();
+      renderPinSlots();
+    }
+
+    function renderPinSlots() {
+      const slots = document.querySelectorAll('[data-pin-slot]');
+      slots.forEach((slot, idx) => {
+        if (idx < pinBuffer.length) {
+          slot.textContent = '●';
+          slot.classList.add('border-[#e4c66d]', 'bg-[#21301b]');
+          slot.classList.remove('border-[#455a3b]', 'bg-[#11190f]');
+        } else {
+          slot.textContent = '';
+          slot.classList.remove('border-[#e4c66d]', 'bg-[#21301b]');
+          slot.classList.add('border-[#455a3b]', 'bg-[#11190f]');
+        }
+      });
+
+      const btn = document.getElementById('btnSubmitPin');
+      btn.disabled = isVerifyingPin || pinBuffer.length < PIN_LENGTH;
+    }
+
+    function showPinError(msg) {
+      const box = document.getElementById('pinErrorBox');
+      box.textContent = msg;
+      box.classList.remove('hidden');
+
+      const slotsBox = document.getElementById('pinSlotsContainer');
+      slotsBox.classList.remove('animate-shake');
+      void slotsBox.offsetWidth;
+      slotsBox.classList.add('animate-shake');
+    }
+
+    function hidePinError() {
+      document.getElementById('pinErrorBox').classList.add('hidden');
+    }
+
+    function setPinLoading(loading, customText) {
+      isVerifyingPin = loading;
+      const spinner = document.getElementById('pinSubmitSpinner');
+      const text = document.getElementById('pinSubmitText');
+      if (loading) {
+        spinner.classList.remove('hidden');
+        text.textContent = customText || 'กำลังตรวจสอบรหัสผ่าน...';
+      } else {
+        spinner.classList.add('hidden');
+        text.textContent = 'ยืนยันรหัสผ่านเข้าสู่ระบบ';
+      }
+      renderPinSlots();
+    }
+
+    async function submitPinVerification() {
+      if (isVerifyingPin || pinBuffer.length < PIN_LENGTH) return;
+      const enteredPin = pinBuffer;
+      const clientId = getClientId();
+
+      setPinLoading(true);
+      hidePinError();
+      document.getElementById('pinRetrySessionBox').classList.add('hidden');
+
+      try {
+        let authResult;
+        if (isInGAS) {
+          authResult = await new Promise((resolve, reject) => {
+            google.script.run
+              .withSuccessHandler(resolve)
+              .withFailureHandler((err) => reject(new Error(err && err.message ? err.message : String(err))))
+              .verifyPin({ pin: enteredPin, clientId: clientId });
+          });
+        } else {
+          if (!activeApiUrl) {
+            throw new Error('ยังไม่ได้ตั้งค่าลิงก์ Backend API');
+          }
+          const res = await fetch(activeApiUrl, {
+            method: 'POST',
+            redirect: 'follow',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({
+              action: 'verifyPin',
+              args: [{ pin: enteredPin, clientId: clientId }]
+            })
+          });
+          const text = await res.text();
+          let json;
+          try {
+            json = JSON.parse(text);
+          } catch (_) {
+            throw new Error('เซิร์ฟเวอร์ตอบกลับผิดรูปแบบ กรุณาตรวจสอบการ Deploy Apps Script');
+          }
+          if (!json.ok) {
+            throw new Error(json.error || 'รหัส PIN ไม่ถูกต้อง');
+          }
+          authResult = json.data;
+        }
+
+        if (!authResult || !authResult.token) {
+          throw new Error('ไม่สามารถสร้างเซสชันเข้าใช้งานได้');
+        }
+
+        activeSessionToken = authResult.token;
+        try {
+          localStorage.setItem(STORAGE_TOKEN_KEY, authResult.token);
+          localStorage.setItem(STORAGE_EXP_KEY, String(authResult.expiresAt || (Date.now() + 86400000)));
+        } catch (_) {}
+
+        pinBuffer = '';
+        renderPinSlots();
+        unlockAppShell();
+        showToast('ยืนยันตัวตนสำเร็จ ยินดีต้อนรับเข้าสู่ระบบ', 'success');
+      } catch (err) {
+        pinBuffer = '';
+        renderPinSlots();
+        showPinError(err && err.message ? err.message : 'รหัส PIN ไม่ถูกต้อง');
+      } finally {
+        setPinLoading(false);
+      }
+    }
+
+    /* =========================================================================
+     * FORM & ENVIRONMENT SETUP
+     * ========================================================================= */
+
+    function bindFormEvents() {
+      document.getElementById('folderSelect').addEventListener('change', (e) => {
+        const wrapper = document.getElementById('newJobNameWrapper');
+        const input = document.getElementById('newJobName');
+        if (e.target.value === '__NEW__') {
+          wrapper.classList.remove('hidden');
+          input.required = true;
+          updateFolderPreview();
+          setTimeout(() => input.focus(), 50);
+        } else {
+          wrapper.classList.add('hidden');
+          input.required = false;
+          input.value = '';
+        }
+      });
+
+      document.getElementById('newJobName').addEventListener('input', updateFolderPreview);
+
+      document.getElementById('fileInput').addEventListener('change', (e) => {
+        const incoming = Array.from(e.target.files || []);
+        if (incoming.length > 0) {
+          const existingKeys = new Set(
+            selectedFiles.map((f) => `${f.name}::${f.size}::${f.lastModified}`)
+          );
+          const uniqueToAdd = [];
+          let skippedDup = 0;
+
+          incoming.forEach((f) => {
+            const key = `${f.name}::${f.size}::${f.lastModified}`;
+            if (existingKeys.has(key)) {
+              skippedDup += 1;
+            } else {
+              existingKeys.add(key);
+              uniqueToAdd.push(f);
+            }
+          });
+
+          if (uniqueToAdd.length > 0) {
+            selectedFiles = selectedFiles.concat(uniqueToAdd);
+            renderSelectedFiles();
+          }
+          if (skippedDup > 0) {
+            showToast(`ข้ามไฟล์ที่เลือกซ้ำ ${skippedDup} ไฟล์`, 'info');
+          }
+        }
+        e.target.value = '';
+      });
+
+      document.getElementById('uploadForm').addEventListener('submit', handleUploadSubmit);
+
+      document.getElementById('monthSelect').addEventListener('change', (e) => {
+        const monthId = e.target.value;
+        jobsByMonthReqId += 1;
+        filesInFolderReqId += 1;
+        thumbBatchReqId += 1;
+        resetDownloadFilesView('กรุณาเลือกวันที่/ภารกิจเพื่อแสดงภาพถ่าย');
+        if (!monthId) {
+          const jobSelect = document.getElementById('jobSelect');
+          jobSelect.innerHTML = '<option value="">-- กรุณาเลือกเดือนก่อน --</option>';
+          jobSelect.disabled = true;
+          return;
+        }
+        loadJobsByMonth(monthId);
+      });
+
+      document.getElementById('jobSelect').addEventListener('change', (e) => {
+        const jobId = e.target.value;
+        filesInFolderReqId += 1;
+        thumbBatchReqId += 1;
+        if (!jobId) {
+          resetDownloadFilesView('กรุณาเลือกวันที่/ภารกิจเพื่อแสดงภาพถ่าย');
+          return;
+        }
+        loadFilesInJobFolder(jobId);
+      });
+    }
+
+    function setupEnvironmentBanners() {
+      if (!isInGAS && !activeApiUrl) {
+        document.getElementById('apiConfigBanner').classList.remove('hidden');
+      }
+
+      if (isInAppBrowser) {
+        const banner = document.getElementById('inAppBrowserBanner');
+        const textEl = document.getElementById('inAppBrowserText');
+        const openBtn = document.getElementById('btnOpenExternalBrowser');
+        banner.classList.remove('hidden');
+
+        if (isLineBrowser) {
+          textEl.innerHTML = 'เปิดผ่าน <strong>LINE</strong> อยู่ — แนะนำให้เปิดใน <strong>Safari / Chrome</strong> ก่อนเข้าใช้งาน เพื่อบันทึกลงแอพภาพถ่ายได้ทันที';
+          const extUrl = new URL(window.location.href);
+          extUrl.searchParams.set('openExternalBrowser', '1');
+          openBtn.href = extUrl.toString();
+          openBtn.classList.remove('hidden');
+        } else {
+          textEl.innerHTML = 'เปิดผ่านเบราว์เซอร์ในแอพอยู่ — แตะปุ่ม <strong>⋯</strong> แล้วเลือก <strong>เปิดใน Safari / Chrome</strong> เพื่อบันทึกลงแอพภาพถ่าย';
+        }
+      }
+    }
+
+    function switchTab(tab) {
+      activeTab = tab;
+      const panelUpload = document.getElementById('panelUpload');
+      const panelDownload = document.getElementById('panelDownload');
+      const btnUpload = document.getElementById('tabBtnUpload');
+      const btnDownload = document.getElementById('tabBtnDownload');
+
+      const activeClasses = ['bg-[#c9a23f]', 'text-[#141d11]', 'font-semibold', 'shadow-sm'];
+      const inactiveClasses = ['text-[#c9d3c0]', 'hover:text-white', 'font-medium'];
+
+      if (tab === 'upload') {
+        panelUpload.classList.remove('hidden');
+        panelDownload.classList.add('hidden');
+        btnUpload.classList.add(...activeClasses);
+        btnUpload.classList.remove(...inactiveClasses);
+        btnDownload.classList.remove(...activeClasses);
+        btnDownload.classList.add(...inactiveClasses);
+      } else {
+        panelUpload.classList.add('hidden');
+        panelDownload.classList.remove('hidden');
+        btnDownload.classList.add(...activeClasses);
+        btnDownload.classList.remove(...inactiveClasses);
+        btnUpload.classList.remove(...activeClasses);
+        btnUpload.classList.add(...inactiveClasses);
+        requestAnimationFrame(syncStickyOffsets);
+
+        if (!monthsLoaded && (isInGAS || activeApiUrl) && activeSessionToken) {
+          loadMonthFolders(false);
+        }
+      }
+    }
+
+    /* =========================================================================
+     * TAB 1: UPLOAD LOGIC
+     * ========================================================================= */
+
+    function loadRecentFolders() {
+      if (isUploading) return;
+      const myReqId = ++recentFoldersReqId;
+      const select = document.getElementById('folderSelect');
+      const newJobWrapper = document.getElementById('newJobNameWrapper');
+      const newJobInput = document.getElementById('newJobName');
+
+      // ซ่อนกล่องสร้างโฟลเดอร์ใหม่เสมอเมื่อรีเฟรชรายการ เพื่อไม่ให้ค้างไม่ตรงกับ Dropdown
+      newJobWrapper.classList.add('hidden');
+      newJobInput.required = false;
+      newJobInput.value = '';
+      updateFolderPreview();
+
+      select.disabled = true;
+      select.innerHTML = '<option value="" disabled selected>กำลังโหลดรายการโฟลเดอร์ล่าสุด...</option>';
+
+      runServer('getRecentJobFolders', 10)
+        .then((folders) => {
+          if (myReqId !== recentFoldersReqId) return;
+          let html = '<option value="" disabled selected>-- กรุณาเลือกภารกิจ / โฟลเดอร์งาน --</option>';
+          html += '<option value="__NEW__">+ สร้างโฟลเดอร์ภารกิจใหม่</option>';
+
+          if (folders && folders.length > 0) {
+            html += '<optgroup label="โฟลเดอร์งานล่าสุด 10 อันดับ">';
+            folders.forEach((f) => {
+              const label = f.monthName ? `${f.name} (${f.monthName})` : f.name;
+              html += `<option value="${escapeHtml(f.id)}">${escapeHtml(label)}</option>`;
+            });
+            html += '</optgroup>';
+          }
+
+          select.innerHTML = html;
+          if (!isUploading) select.disabled = false;
+        })
+        .catch((err) => {
+          if (myReqId !== recentFoldersReqId) return;
+          select.innerHTML = '<option value="" disabled selected>-- โหลดข้อมูลไม่สำเร็จ --</option><option value="__NEW__">+ สร้างโฟลเดอร์ภารกิจใหม่</option>';
+          if (!isUploading) select.disabled = false;
+          if (!err.isAuthError) {
+            showToast('ไม่สามารถโหลดรายการโฟลเดอร์ได้: ' + err.message, 'error');
+          }
+        });
+    }
+
+    function updateFolderPreview() {
+      const today = getTodayBangkokISO();
+      const jobName = (document.getElementById('newJobName').value || '').trim() || '[ชื่อภารกิจ]';
+      document.getElementById('folderNamePreview').textContent = `${today} ${jobName}`;
+    }
+
+    function renderSelectedFiles() {
+      const container = document.getElementById('selectedFilesContainer');
+      const listEl = document.getElementById('selectedFilesList');
+      const summaryEl = document.getElementById('selectedFilesSummary');
+
+      if (selectedFiles.length === 0) {
+        container.classList.add('hidden');
+        listEl.innerHTML = '';
+        return;
+      }
+
+      container.classList.remove('hidden');
+      const totalBytes = selectedFiles.reduce((sum, f) => sum + f.size, 0);
+      summaryEl.textContent = `เลือกแล้ว ${selectedFiles.length} ไฟล์ (รวม ${formatBytes(totalBytes)})`;
+
+      listEl.innerHTML = selectedFiles.map((file, idx) => {
+        const isLarge = file.size > SMALL_FILE_THRESHOLD;
+        return `
+          <li class="flex items-center justify-between gap-2 px-3 py-2 text-xs">
+            <div class="min-w-0 flex-1">
+              <p class="font-medium text-stone-700 truncate">${escapeHtml(file.name)}</p>
+              <div class="flex items-center gap-1.5 mt-0.5 text-[11px] text-stone-400">
+                <span>${formatBytes(file.size)}</span>
+                ${isLarge ? '<span class="px-1.5 py-0.5 bg-amber-100 text-amber-800 rounded font-medium">Chunk Upload</span>' : ''}
+              </div>
+            </div>
+            <button
+              type="button"
+              onclick="removeSelectedFile(${idx})"
+              class="p-1 text-stone-400 hover:text-red-700 rounded-lg"
+              title="ลบไฟล์นี้"
+            >
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          </li>
+        `;
+      }).join('');
+    }
+
+    function removeSelectedFile(index) {
+      if (isUploading) return;
+      selectedFiles.splice(index, 1);
+      renderSelectedFiles();
+    }
+
+    function clearSelectedFiles() {
+      if (isUploading) return;
+      selectedFiles = [];
+      renderSelectedFiles();
+    }
+
+    async function handleUploadSubmit(e) {
+      e.preventDefault();
+      if (isUploading) return;
+
+      const senderName = document.getElementById('senderName').value.trim();
+      const folderSelection = document.getElementById('folderSelect').value;
+      const newJobName = document.getElementById('newJobName').value.trim();
+
+      if (!senderName) {
+        showToast('กรุณากรอกยศ-ชื่อผู้ส่ง หรือชุดปฏิบัติการ', 'error');
+        document.getElementById('senderName').focus();
+        return;
+      }
+      if (!folderSelection) {
+        showToast('กรุณาเลือกภารกิจ / โฟลเดอร์งาน', 'error');
+        document.getElementById('folderSelect').focus();
+        return;
+      }
+      if (folderSelection === '__NEW__' && !newJobName) {
+        showToast('กรุณากรอกชื่อภารกิจใหม่', 'error');
+        document.getElementById('newJobName').focus();
+        return;
+      }
+      if (selectedFiles.length === 0) {
+        showToast('กรุณาเลือกไฟล์อย่างน้อย 1 ไฟล์', 'error');
+        return;
+      }
+
+      const myUploadGen = ++uploadAbortGeneration;
+      let shouldRefreshRecent = false;
+      let uploadedCount = 0;
+      const totalFiles = selectedFiles.length;
+
+      setUploadLoadingState(true);
+      document.getElementById('uploadSuccessBanner').classList.add('hidden');
+
+      try {
+        updateProgressUI('กำลังเตรียมโฟลเดอร์บน Google Drive...', 5, '');
+        const folderInfo = await runServer('prepareUploadFolder', folderSelection, newJobName);
+        if (myUploadGen !== uploadAbortGeneration) return;
+
+        // วนส่งทีละไฟล์และลบไฟล์ที่สำเร็จออกจากคิวทันที เพื่อไม่ให้ส่งซ้ำเมื่อเกิดปัญหาบางไฟล์
+        for (let i = 0; i < totalFiles; i++) {
+          if (myUploadGen !== uploadAbortGeneration) return;
+          const file = selectedFiles[0];
+          if (!file) break;
+
+          const fileIndexText = `ไฟล์ที่ ${i + 1}/${totalFiles}: ${file.name}`;
+
+          if (file.size <= SMALL_FILE_THRESHOLD) {
+            const basePct = Math.round(((i + 0.3) / totalFiles) * 90) + 5;
+            updateProgressUI(`กำลังอัปโหลด (${i + 1}/${totalFiles})`, basePct, fileIndexText);
+
+            const base64Data = await readBlobAsBase64(file);
+            if (myUploadGen !== uploadAbortGeneration) return;
+
+            await runServer('uploadSmallFileBase64', {
+              folderId: folderInfo.folderId,
+              senderName: senderName,
+              originalFileName: file.name,
+              mimeType: file.type || 'application/octet-stream',
+              base64Data: base64Data
+            });
+          } else {
+            updateProgressUI(`กำลังสร้างเซสชันไฟล์ใหญ่ (${i + 1}/${totalFiles})`, Math.round((i / totalFiles) * 90) + 5, fileIndexText);
+            const session = await runServer('initResumableUpload', {
+              folderId: folderInfo.folderId,
+              senderName: senderName,
+              originalFileName: file.name,
+              mimeType: file.type || 'application/octet-stream',
+              totalSize: file.size
+            });
+            if (myUploadGen !== uploadAbortGeneration) return;
+
+            if (!session || !session.uploadSessionId) {
+              throw new Error('เซิร์ฟเวอร์ไม่ได้ส่ง uploadSessionId กลับมา');
+            }
+
+            const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
+            for (let c = 0; c < totalChunks; c++) {
+              if (myUploadGen !== uploadAbortGeneration) return;
+
+              const startByte = c * CHUNK_SIZE;
+              const endExclusive = Math.min(startByte + CHUNK_SIZE, file.size);
+              const endByte = endExclusive - 1;
+              const slice = file.slice(startByte, endExclusive);
+              const chunkBase64 = await readBlobAsBase64(slice);
+              if (myUploadGen !== uploadAbortGeneration) return;
+
+              const fileFraction = (i + (c + 1) / totalChunks) / totalFiles;
+              const overallPct = Math.min(98, Math.round(fileFraction * 90) + 5);
+              updateProgressUI(
+                `กำลังอัปโหลดไฟล์ใหญ่ (${i + 1}/${totalFiles}) - ส่วนที่ ${c + 1}/${totalChunks}`,
+                overallPct,
+                fileIndexText
+              );
+
+              const chunkRes = await runServer('uploadFileChunk', {
+                uploadSessionId: session.uploadSessionId,
+                chunkBase64: chunkBase64,
+                startByte: startByte,
+                endByte: endByte,
+                totalSize: file.size,
+                mimeType: file.type || 'application/octet-stream'
+              });
+
+              if (c === totalChunks - 1 && (!chunkRes || chunkRes.completed !== true)) {
+                throw new Error('เซิร์ฟเวอร์ยังไม่ยืนยันการบันทึกไฟล์ครบถ้วน กรุณาลองอัปโหลดไฟล์นี้อีกครั้ง');
+              }
+            }
+          }
+
+          if (myUploadGen !== uploadAbortGeneration) return;
+
+          // ลบไฟล์ที่อัปโหลดสำเร็จออกจากรายการทันที
+          selectedFiles.shift();
+          uploadedCount += 1;
+          renderSelectedFiles();
+        }
+
+        if (myUploadGen !== uploadAbortGeneration) return;
+
+        updateProgressUI('อัปโหลดเสร็จสมบูรณ์!', 100, `อัปโหลดทั้งหมด ${uploadedCount} ไฟล์เรียบร้อย`);
+
+        const banner = document.getElementById('uploadSuccessBanner');
+        const bannerText = document.getElementById('uploadSuccessText');
+        bannerText.innerHTML = `
+          <p class="font-bold">ส่งภาพถ่ายเข้าคลังหน่วยสำเร็จ จำนวน ${uploadedCount} ไฟล์</p>
+          <p class="text-xs mt-0.5 text-[#2b4d22]">บันทึกไว้ที่โฟลเดอร์: <strong>${escapeHtml(folderInfo.folderName)}</strong></p>
+        `;
+        banner.classList.remove('hidden');
+        showToast(`อัปโหลดสำเร็จ ${uploadedCount} ไฟล์!`, 'success');
+
+        resetUploadForm();
+        shouldRefreshRecent = true;
+        if (folderInfo.isNew) {
+          monthsLoaded = false;
+        }
+      } catch (err) {
+        console.error(err);
+        if (myUploadGen !== uploadAbortGeneration) return;
+        if (!err.isAuthError) {
+          const remainNote = uploadedCount > 0
+            ? ` (อัปโหลดสำเร็จแล้ว ${uploadedCount} ไฟล์ คงเหลืออีก ${selectedFiles.length} ไฟล์ สามารถกดส่งซ้ำได้ทันที)`
+            : '';
+          showToast('เกิดข้อผิดพลาดในการอัปโหลด: ' + err.message + remainNote, 'error');
+        }
+      } finally {
+        setUploadLoadingState(false);
+        if (shouldRefreshRecent && activeSessionToken) {
+          loadRecentFolders();
+        }
+      }
+    }
+
+    function setUploadLoadingState(loading) {
+      isUploading = loading;
+      const btn = document.getElementById('uploadBtn');
+      const spinner = document.getElementById('uploadBtnSpinner');
+      const btnText = document.getElementById('uploadBtnText');
+      const progressBox = document.getElementById('uploadProgressBox');
+
+      btn.disabled = loading;
+      document.getElementById('senderName').disabled = loading;
+      document.getElementById('folderSelect').disabled = loading;
+      document.getElementById('newJobName').disabled = loading;
+      document.getElementById('fileInput').disabled = loading;
+      document.getElementById('btnRefreshRecent').disabled = loading;
+
+      if (uploadHideProgressTimer) {
+        clearTimeout(uploadHideProgressTimer);
+        uploadHideProgressTimer = null;
+      }
+
+      if (loading) {
+        spinner.classList.remove('hidden');
+        btnText.textContent = 'กำลังอัปโหลด กรุณาอย่าปิดหน้านี้...';
+        progressBox.classList.remove('hidden');
+      } else {
+        spinner.classList.add('hidden');
+        btnText.textContent = 'อัปโหลดไฟล์เข้าคลังหน่วย';
+        uploadHideProgressTimer = setTimeout(() => {
+          uploadHideProgressTimer = null;
+          if (!isUploading) progressBox.classList.add('hidden');
+        }, 1200);
+      }
+    }
+
+    function updateProgressUI(statusText, percent, subStatus) {
+      document.getElementById('uploadProgressStatus').textContent = statusText;
+      document.getElementById('uploadProgressPercent').textContent = percent + '%';
+      document.getElementById('uploadProgressBar').style.width = percent + '%';
+      document.getElementById('uploadFileSubStatus').textContent = subStatus || '';
+    }
+
+    function resetUploadForm() {
+      document.getElementById('uploadForm').reset();
+      document.getElementById('newJobNameWrapper').classList.add('hidden');
+      document.getElementById('newJobName').required = false;
+      selectedFiles = [];
+      renderSelectedFiles();
+      updateFolderPreview();
+    }
+
+    /* =========================================================================
+     * TAB 2: BROWSE & AUTHENTICATED THUMBNAILS / DOWNLOAD LOGIC
+     * ========================================================================= */
+
+    function loadMonthFolders(forceReload) {
+      const myReqId = ++monthFoldersReqId;
+      jobsByMonthReqId += 1;
+      filesInFolderReqId += 1;
+      thumbBatchReqId += 1;
+
+      const monthSelect = document.getElementById('monthSelect');
+      const jobSelect = document.getElementById('jobSelect');
+
+      monthSelect.disabled = true;
+      monthSelect.innerHTML = '<option value="">กำลังโหลดรายการเดือน...</option>';
+      jobSelect.disabled = true;
+      jobSelect.innerHTML = '<option value="">-- กรุณาเลือกเดือนก่อน --</option>';
+
+      // รีเซ็ตมุมมองรายการไฟล์เสมอเมื่อรีโหลดรายการเดือน เพื่อไม่ให้ภาพเก่าค้างอยู่ใต้ Dropdown ที่ถูกรีเซ็ต
+      resetDownloadFilesView('กรุณาเลือกเดือนและโฟลเดอร์งานเพื่อดูภาพถ่าย');
+      if (forceReload) {
+        thumbnailCache.clear();
+      }
+
+      runServer('getMonthFolders')
+        .then((months) => {
+          if (myReqId !== monthFoldersReqId) return;
+          monthsLoaded = true;
+          if (!months || months.length === 0) {
+            monthSelect.innerHTML = '<option value="">ไม่พบโฟลเดอร์เดือน</option>';
+            monthSelect.disabled = false;
+            return;
+          }
+          let html = '<option value="">-- เลือกโฟลเดอร์เดือน --</option>';
+          months.forEach((m) => {
+            html += `<option value="${escapeHtml(m.id)}">${escapeHtml(m.name)}</option>`;
+          });
+          monthSelect.innerHTML = html;
+          monthSelect.disabled = false;
+        })
+        .catch((err) => {
+          if (myReqId !== monthFoldersReqId) return;
+          monthSelect.innerHTML = '<option value="">โหลดข้อมูลไม่สำเร็จ</option>';
+          monthSelect.disabled = false;
+          if (!err.isAuthError) {
+            showToast('โหลดโฟลเดอร์เดือนไม่สำเร็จ: ' + err.message, 'error');
+          }
+        });
+    }
+
+    function loadJobsByMonth(monthFolderId) {
+      const myReqId = ++jobsByMonthReqId;
+      const jobSelect = document.getElementById('jobSelect');
+      jobSelect.disabled = true;
+      jobSelect.innerHTML = '<option value="">กำลังโหลดรายการภารกิจ...</option>';
+
+      runServer('getJobFoldersByMonth', monthFolderId)
+        .then((jobs) => {
+          if (myReqId !== jobsByMonthReqId) return;
+          if (!jobs || jobs.length === 0) {
+            jobSelect.innerHTML = '<option value="">ไม่พบโฟลเดอร์งานในเดือนนี้</option>';
+            jobSelect.disabled = false;
+            return;
+          }
+          let html = '<option value="">-- เลือกวันที่ / ภารกิจ --</option>';
+          jobs.forEach((j) => {
+            html += `<option value="${escapeHtml(j.id)}">${escapeHtml(j.name)}</option>`;
+          });
+          jobSelect.innerHTML = html;
+          jobSelect.disabled = false;
+        })
+        .catch((err) => {
+          if (myReqId !== jobsByMonthReqId) return;
+          jobSelect.innerHTML = '<option value="">โหลดรายการภารกิจไม่สำเร็จ</option>';
+          jobSelect.disabled = false;
+          if (!err.isAuthError) {
+            showToast('โหลดโฟลเดอร์งานไม่สำเร็จ: ' + err.message, 'error');
+          }
+        });
+    }
+
+    function loadFilesInJobFolder(folderId) {
+      const myReqId = ++filesInFolderReqId;
+      const myThumbReqId = ++thumbBatchReqId;
+
+      const loadingEl = document.getElementById('filesLoadingState');
+      const emptyEl = document.getElementById('filesEmptyState');
+      const gridEl = document.getElementById('filesGrid');
+      const toolbarEl = document.getElementById('downloadToolbar');
+
+      currentFiles = [];
+      selectedDownloadIds.clear();
+      updateDownloadToolbar();
+
+      emptyEl.classList.add('hidden');
+      gridEl.classList.add('hidden');
+      toolbarEl.classList.add('hidden');
+      loadingEl.classList.remove('hidden');
+
+      runServer('getFilesInFolder', folderId)
+        .then((files) => {
+          if (myReqId !== filesInFolderReqId) return;
+          loadingEl.classList.add('hidden');
+          currentFiles = files || [];
+
+          if (currentFiles.length === 0) {
+            resetDownloadFilesView('ยังไม่มีภาพถ่ายหรือไฟล์ในโฟลเดอร์งานนี้');
+            return;
+          }
+
+          toolbarEl.classList.remove('hidden');
+          gridEl.classList.remove('hidden');
+          renderFilesGrid();
+          updateDownloadToolbar();
+          requestAnimationFrame(syncStickyOffsets);
+
+          // โหลดภาพตัวอย่างผ่าน Authenticated GAS Proxy แบบแบ่งชุดละ 8 ไฟล์
+          loadGridThumbnailsInBatches(currentFiles, myThumbReqId);
+        })
+        .catch((err) => {
+          if (myReqId !== filesInFolderReqId) return;
+          loadingEl.classList.add('hidden');
+          resetDownloadFilesView('ไม่สามารถโหลดรายการไฟล์ได้');
+          if (!err.isAuthError) {
+            showToast('โหลดไฟล์ไม่สำเร็จ: ' + err.message, 'error');
+          }
+        });
+    }
+
+    function resetDownloadFilesView(message) {
+      currentFiles = [];
+      selectedDownloadIds.clear();
+      document.getElementById('downloadToolbar').classList.add('hidden');
+      document.getElementById('filesGrid').classList.add('hidden');
+      document.getElementById('filesGrid').innerHTML = '';
+      document.getElementById('filesLoadingState').classList.add('hidden');
+      document.getElementById('filesEmptyText').textContent = message;
+      document.getElementById('filesEmptyState').classList.remove('hidden');
+      updateDownloadToolbar();
+    }
+
+    function isMediaMime(mimeType) {
+      const m = (mimeType || '').toLowerCase();
+      return m.startsWith('image/') || m.startsWith('video/');
+    }
+
+    function renderFilesGrid() {
+      const gridEl = document.getElementById('filesGrid');
+
+      gridEl.innerHTML = currentFiles.map((file, index) => {
+        const isSelected = selectedDownloadIds.has(file.id);
+        const isVideo = (file.mimeType || '').startsWith('video/');
+        const isImage = (file.mimeType || '').startsWith('image/');
+        const isMedia = isImage || isVideo;
+        const badgeText = isVideo ? 'วิดีโอ' : (isImage ? 'ภาพถ่าย' : (file.isGoogleDoc ? 'เอกสาร' : 'ไฟล์'));
+        const badgeColor = isVideo
+          ? 'bg-red-800/90 text-white'
+          : (isImage ? 'bg-[#1b2717]/90 text-[#e4c66d] border border-[#c9a23f]/40' : 'bg-stone-700/90 text-white');
+
+        const singleBtnLabel = isMedia
+          ? (isIOS ? 'ลงแอพภาพถ่าย' : (isAndroid ? 'บันทึกลงแกลเลอรี' : 'ดาวน์โหลด'))
+          : 'ดาวน์โหลด';
+
+        const cachedThumb = thumbnailCache.get(file.id);
+
+        return `
+          <div
+            data-card-id="${escapeHtml(file.id)}"
+            data-card-index="${index}"
+            class="group bg-white rounded-2xl border overflow-hidden shadow-sm transition-all flex flex-col ${isSelected ? 'border-[#2b3f24] ring-2 ring-[#c9a23f]' : 'border-[#cfd6c6]'}"
+          >
+            <div class="relative aspect-square bg-[#e5e9df] overflow-hidden cursor-pointer" onclick="openPreviewModal(${index})">
+              <div data-thumb-shimmer="${escapeHtml(file.id)}" class="${cachedThumb ? 'hidden' : ''} thumb-shimmer absolute inset-0"></div>
+
+              <img
+                data-thumb-img="${escapeHtml(file.id)}"
+                src="${cachedThumb ? escapeHtml(cachedThumb) : ''}"
+                alt="${escapeHtml(file.name)}"
+                onerror="handleGridThumbError(this)"
+                class="${cachedThumb ? '' : 'hidden'} w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+              />
+
+              <div data-thumb-fallback="${escapeHtml(file.id)}" class="hidden w-full h-full flex flex-col items-center justify-center text-stone-400 p-3 text-center">
+                <svg class="w-10 h-10 mb-1" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
+                </svg>
+                <span class="text-[11px]">${badgeText}</span>
+              </div>
+
+              <label
+                onclick="event.stopPropagation()"
+                class="absolute top-2 left-2 z-10 w-7 h-7 rounded-lg bg-white/95 backdrop-blur shadow flex items-center justify-center cursor-pointer border border-[#cfd6c6]"
+              >
+                <input
+                  type="checkbox"
+                  data-file-checkbox="${index}"
+                  ${isSelected ? 'checked' : ''}
+                  onchange="toggleFileSelectionByIndex(${index}, this.checked)"
+                  class="w-4 h-4 accent-[#2b3f24] rounded cursor-pointer"
+                />
+              </label>
+
+              <span class="absolute top-2 right-2 px-2 py-0.5 rounded-md text-[10px] font-semibold ${badgeColor}">
+                ${badgeText}
+              </span>
+
+              ${isVideo ? `
+                <div class="absolute inset-0 flex items-center justify-center pointer-events-none">
+                  <div class="w-10 h-10 rounded-full bg-black/60 text-[#e4c66d] flex items-center justify-center">
+                    <svg class="w-5 h-5 ml-0.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                  </div>
+                </div>
+              ` : ''}
+            </div>
+
+            <div class="p-2.5 flex-1 flex flex-col justify-between gap-2">
+              <div>
+                <p class="text-xs font-medium text-stone-800 truncate" title="${escapeHtml(file.name)}">${escapeHtml(file.name)}</p>
+                <p class="text-[11px] text-stone-400 mt-0.5">${file.isGoogleDoc ? 'Google Docs (PDF)' : formatBytes(file.size)}</p>
+              </div>
+
+              <button
+                type="button"
+                onclick="startSaveFilesFlow([currentFiles[${index}]])"
+                class="w-full py-1.5 px-2.5 rounded-lg ${isMedia ? 'bg-[#edf1e7] hover:bg-[#dce4d2] text-[#1e2e19] border border-[#cad3be] font-semibold' : 'bg-stone-100 hover:bg-stone-200 text-stone-700 font-medium'} active:scale-[0.98] text-xs flex items-center justify-center gap-1 transition"
+              >
+                <svg class="w-3.5 h-3.5 shrink-0 ${isMedia ? 'text-[#2b3f24]' : ''}" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  ${isMedia
+                    ? '<path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />'
+                    : '<path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />'}
+                </svg>
+                <span class="truncate">${singleBtnLabel}</span>
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function handleGridThumbError(imgEl) {
+      imgEl.classList.add('hidden');
+      const fileId = imgEl.getAttribute('data-thumb-img');
+      if (fileId) {
+        const shimmer = document.querySelector(`[data-thumb-shimmer="${CSS.escape(fileId)}"]`);
+        const fallback = document.querySelector(`[data-thumb-fallback="${CSS.escape(fileId)}"]`);
+        if (shimmer) shimmer.classList.add('hidden');
+        if (fallback) fallback.classList.remove('hidden');
+      }
+    }
+
+    function applyThumbToCard(fileId, dataUrl) {
+      const escId = CSS.escape(fileId);
+      const shimmer = document.querySelector(`[data-thumb-shimmer="${escId}"]`);
+      const img = document.querySelector(`[data-thumb-img="${escId}"]`);
+      const fallback = document.querySelector(`[data-thumb-fallback="${escId}"]`);
+      if (shimmer) shimmer.classList.add('hidden');
+
+      if (dataUrl && img) {
+        img.src = dataUrl;
+        img.classList.remove('hidden');
+        if (fallback) fallback.classList.add('hidden');
+      } else {
+        if (img) img.classList.add('hidden');
+        if (fallback) fallback.classList.remove('hidden');
+      }
+    }
+
+    async function loadGridThumbnailsInBatches(files, myThumbReqId) {
+      const uncachedIds = files.filter((f) => !thumbnailCache.has(f.id)).map((f) => f.id);
+      if (uncachedIds.length === 0) return;
+
+      for (let i = 0; i < uncachedIds.length; i += THUMB_BATCH_SIZE) {
+        if (myThumbReqId !== thumbBatchReqId || !activeSessionToken) return;
+        const batchIds = uncachedIds.slice(i, i + THUMB_BATCH_SIZE);
+
+        try {
+          const res = await runServer('getThumbnailsBatch', {
+            fileIds: batchIds,
+            size: 'grid'
+          });
+          if (myThumbReqId !== thumbBatchReqId) return;
+
+          const map = (res && res.thumbnails) ? res.thumbnails : {};
+          batchIds.forEach((fid) => {
+            const item = map[fid];
+            if (item && item.base64) {
+              const dataUrl = `data:${item.mimeType || 'image/jpeg'};base64,${item.base64}`;
+              thumbnailCache.set(fid, dataUrl);
+              applyThumbToCard(fid, dataUrl);
+            } else {
+              applyThumbToCard(fid, '');
+            }
+          });
+        } catch (err) {
+          if (myThumbReqId !== thumbBatchReqId) return;
+          batchIds.forEach((fid) => applyThumbToCard(fid, ''));
+          if (err && err.isAuthError) return;
+        }
+      }
+    }
+
+    function updateCardSelectionStyle(card, isChecked) {
+      if (!card) return;
+      if (isChecked) {
+        card.classList.add('border-[#2b3f24]', 'ring-2', 'ring-[#c9a23f]');
+        card.classList.remove('border-[#cfd6c6]');
+      } else {
+        card.classList.remove('border-[#2b3f24]', 'ring-2', 'ring-[#c9a23f]');
+        card.classList.add('border-[#cfd6c6]');
+      }
+    }
+
+    function toggleFileSelectionByIndex(index, isChecked) {
+      const file = currentFiles[index];
+      if (!file) return;
+      if (isChecked) {
+        selectedDownloadIds.add(file.id);
+      } else {
+        selectedDownloadIds.delete(file.id);
+      }
+      const card = document.querySelector(`[data-card-index="${index}"]`);
+      updateCardSelectionStyle(card, isChecked);
+      updateDownloadToolbar();
+    }
+
+    function toggleSelectAllFiles() {
+      if (currentFiles.length === 0) return;
+      const selectAll = selectedDownloadIds.size !== currentFiles.length;
+
+      if (selectAll) {
+        currentFiles.forEach((f) => selectedDownloadIds.add(f.id));
+      } else {
+        selectedDownloadIds.clear();
+      }
+
+      // อัปเดต checkbox และกรอบการ์ดแบบ In-Place โดยไม่สร้าง DOM/รูปภาพใหม่
+      const gridEl = document.getElementById('filesGrid');
+      gridEl.querySelectorAll('[data-card-index]').forEach((card) => {
+        updateCardSelectionStyle(card, selectAll);
+        const cb = card.querySelector('input[type="checkbox"]');
+        if (cb) cb.checked = selectAll;
+      });
+      updateDownloadToolbar();
+    }
+
+    function updateDownloadToolbar() {
+      const countLabel = document.getElementById('fileCountLabel');
+      const toggleBtn = document.getElementById('btnToggleSelectAll');
+      const dlBtn = document.getElementById('btnDownloadSelected');
+      const dlBtnText = document.getElementById('btnDownloadSelectedText');
+
+      const total = currentFiles.length;
+      const selectedCount = selectedDownloadIds.size;
+
+      countLabel.textContent = `ทั้งหมด ${total} ไฟล์`;
+      toggleBtn.textContent = (total > 0 && selectedCount === total) ? 'ยกเลิกทั้งหมด' : 'เลือกทั้งหมด';
+      dlBtn.disabled = selectedCount === 0;
+
+      if (isIOS) {
+        dlBtnText.textContent = `บันทึกลงแอพภาพถ่าย (${selectedCount})`;
+      } else if (isAndroid) {
+        dlBtnText.textContent = `บันทึกลงแกลเลอรี (${selectedCount})`;
+      } else {
+        dlBtnText.textContent = `ดาวน์โหลดที่เลือก (${selectedCount})`;
+      }
+    }
+
+    function handleBatchSaveSelected() {
+      const filesToSave = currentFiles.filter((f) => selectedDownloadIds.has(f.id));
+      if (filesToSave.length === 0) return;
+      startSaveFilesFlow(filesToSave);
+    }
+
+    /* =========================================================================
+     * SAVE TO PHOTOS & MULTI-FILE DOWNLOAD ENGINE
+     * (Web Share 2-Step + Pure-JS UTF-8 ZIP + Per-File Blob Download)
+     * ========================================================================= */
+
+    function canShareFiles(files) {
+      try {
+        return !!(
+          typeof navigator !== 'undefined' &&
+          typeof navigator.share === 'function' &&
+          typeof navigator.canShare === 'function' &&
+          files &&
+          files.length > 0 &&
+          navigator.canShare({ files: files })
+        );
+      } catch (_) {
+        return false;
+      }
+    }
+
+    function createAbortError() {
+      const err = new Error('ยกเลิกการดาวน์โหลด');
+      err.isCancelled = true;
+      return err;
+    }
+
+    async function startSaveFilesFlow(fileMetas) {
+      if (!fileMetas || fileMetas.length === 0) return;
+
+      // แยกสื่อกับเอกสารบน iOS ก่อนเช็คขนาด RAM เพื่อไม่ให้เอกสารใหญ่บล็อกการเซฟรูป
+      let targetMetas = fileMetas.slice();
+      let splitNonMedia = [];
+      if (isIOS) {
+        const mediaOnly = fileMetas.filter((f) => isMediaMime(f.mimeType));
+        const nonMedia = fileMetas.filter((f) => !isMediaMime(f.mimeType));
+        if (mediaOnly.length > 0 && nonMedia.length > 0) {
+          targetMetas = mediaOnly;
+          splitNonMedia = nonMedia;
+        }
+      }
+
+      const memCap = isMobile ? MOBILE_MEMORY_CAP_BYTES : DESKTOP_MEMORY_CAP_BYTES;
+      const capLabel = isMobile ? '80 MB' : '150 MB';
+      const totalSize = targetMetas.reduce((sum, f) => sum + (Number(f.size) || 0), 0);
+      if (totalSize > memCap) {
+        const msg = targetMetas.length === 1
+          ? `ไฟล์ "${targetMetas[0].name}" มีขนาด ${formatBytes(totalSize)} เกินขีดจำกัดความจำเบราว์เซอร์ (${capLabel})${isMobile ? ' กรุณาดาวน์โหลดผ่านคอมพิวเตอร์ (รองรับสูงสุด 150 MB)' : ''}`
+          : `ไฟล์ที่เลือกมีขนาดรวม ${formatBytes(totalSize)} (เกิน ${capLabel}) กรุณาแบ่งเลือกทีละน้อยลงเพื่อป้องกันเบราว์เซอร์ค้าง`;
+        showToast(msg, 'error');
+        return;
+      }
+
+      // ยกเลิกงานเดิมและ Timer เดิมทั้งหมดก่อนเริ่มงานใหม่
+      if (saveAbortController) {
+        try { saveAbortController.abort(); } catch (_) {}
+      }
+      if (saveModalAutoCloseTimer) {
+        clearTimeout(saveModalAutoCloseTimer);
+        saveModalAutoCloseTimer = null;
+      }
+      revokeFallbackBlobUrls();
+
+      saveJobId += 1;
+      const myJobId = saveJobId;
+      saveCancelled = false;
+      saveAbortController = new AbortController();
+      const mySignal = saveAbortController.signal;
+
+      preparedMediaFiles = [];
+      preparedAllFiles = [];
+      preparedShareFiles = [];
+      preparedNonMediaMetas = splitNonMedia;
+      isSharing = false;
+      isDownloadingBlob = false;
+
+      const modal = document.getElementById('saveModal');
+      const titleEl = document.getElementById('saveModalTitle');
+      const stateLoading = document.getElementById('saveStateLoading');
+      const stateReady = document.getElementById('saveStateReady');
+
+      titleEl.textContent = isIOS
+        ? `เตรียมบันทึกลงแอพภาพถ่าย (${targetMetas.length} ไฟล์)`
+        : (isAndroid ? `เตรียมบันทึกลงแกลเลอรี (${targetMetas.length} ไฟล์)` : `กำลังเตรียมดาวน์โหลด (${targetMetas.length} ไฟล์)`);
+
+      stateLoading.classList.remove('hidden');
+      stateReady.classList.add('hidden');
+      modal.classList.remove('hidden');
+
+      updateSaveProgress('กำลังเชื่อมต่อคลังภาพหน่วย...', 2, '');
+
+      try {
+        const fetchedFiles = [];
+        let loadedBytesOverall = 0;
+        const targetTotalBytes = targetMetas.reduce((s, f) => s + (Number(f.size) || 0), 0);
+
+        for (let i = 0; i < targetMetas.length; i++) {
+          if (saveCancelled || myJobId !== saveJobId || mySignal.aborted) return;
+
+          const meta = targetMetas[i];
+          const fileObj = await fetchDriveFileAsFile(meta, (fileLoadedBytes, fileTotalBytes) => {
+            if (saveCancelled || myJobId !== saveJobId || mySignal.aborted) return;
+            const pct = targetTotalBytes > 0
+              ? Math.min(98, Math.round(((loadedBytesOverall + fileLoadedBytes) / targetTotalBytes) * 100))
+              : Math.min(98, Math.round(((i + 0.5) / targetMetas.length) * 100));
+            updateSaveProgress(
+              `กำลังดึงไฟล์ต้นฉบับ (${i + 1}/${targetMetas.length})`,
+              pct,
+              `${meta.name} (${formatBytes(fileLoadedBytes)} / ${formatBytes(fileTotalBytes)})`
+            );
+          }, myJobId, mySignal);
+
+          if (saveCancelled || myJobId !== saveJobId || mySignal.aborted) return;
+
+          loadedBytesOverall += (Number(meta.size) || fileObj.size || 0);
+          fetchedFiles.push(fileObj);
+
+          const donePct = targetTotalBytes > 0
+            ? Math.min(99, Math.round((loadedBytesOverall / targetTotalBytes) * 100))
+            : Math.min(99, Math.round(((i + 1) / targetMetas.length) * 100));
+          updateSaveProgress(`ดึงไฟล์แล้ว ${i + 1}/${targetMetas.length}`, donePct, fileObj.name);
+        }
+
+        if (saveCancelled || myJobId !== saveJobId || mySignal.aborted) return;
+
+        updateSaveProgress('เตรียมไฟล์เสร็จสมบูรณ์!', 100, '');
+        preparedAllFiles = fetchedFiles;
+        preparedMediaFiles = fetchedFiles.filter((f) => isMediaMime(f.type));
+
+        renderSaveReadyUI();
+      } catch (err) {
+        if (saveCancelled || myJobId !== saveJobId || (err && (err.isCancelled || err.name === 'AbortError'))) return;
+        console.error(err);
+        if (!err.isAuthError) {
+          showToast('ดึงไฟล์ไม่สำเร็จ: ' + err.message, 'error');
+        }
+        cancelAndCloseSaveModal();
+      }
+    }
+
+    async function fetchDriveFileAsFile(meta, onProgress, expectedJobId, signal) {
+      const checkAborted = () => {
+        if (signal && signal.aborted) throw createAbortError();
+        if (expectedJobId !== undefined && expectedJobId !== null && (saveCancelled || expectedJobId !== saveJobId)) {
+          throw createAbortError();
+        }
+      };
+
+      checkAborted();
+      const size = Number(meta.size) || 0;
+      const mimeType = meta.mimeType || 'application/octet-stream';
+
+      // Google Workspace native docs และไฟล์ <= 5 MB ใช้ getFileBase64 เสมอ
+      if (meta.isGoogleDoc || size <= SINGLE_DOWNLOAD_THRESHOLD) {
+        onProgress(size > 0 ? Math.round(size * 0.25) : 0, size);
+        const res = await runServerWithOptions('getFileBase64', [meta.id], { signal });
+        checkAborted();
+        const bytes = base64ToUint8Array((res && res.base64) || '');
+        const resolvedSize = Number(res && res.size) || bytes.length || size;
+        onProgress(resolvedSize, resolvedSize);
+        return new File([bytes], (res && res.name) || meta.name, {
+          type: (res && res.mimeType) || mimeType
+        });
+      }
+
+      const parts = [];
+      let offset = 0;
+      let resolvedName = meta.name;
+      let resolvedMime = mimeType;
+
+      while (offset < size) {
+        checkAborted();
+        const endByte = Math.min(offset + DOWNLOAD_CHUNK_SIZE - 1, size - 1);
+        const expectedLen = endByte - offset + 1;
+
+        const chunkRes = await runServerWithOptions('getFileChunk', [{
+          fileId: meta.id,
+          startByte: offset,
+          endByte: endByte
+        }], { signal });
+        checkAborted();
+
+        resolvedName = (chunkRes && chunkRes.name) || resolvedName;
+        resolvedMime = (chunkRes && chunkRes.mimeType) || resolvedMime;
+        const bytes = base64ToUint8Array((chunkRes && chunkRes.chunkBase64) || '');
+
+        if (bytes.length !== expectedLen) {
+          throw new Error(`ข้อมูลไฟล์ไม่สมบูรณ์ (ได้รับ ${bytes.length} ไบต์ จากที่คาดไว้ ${expectedLen} ไบต์)`);
+        }
+
+        parts.push(bytes);
+        offset = endByte + 1;
+        onProgress(offset, size);
+      }
+
+      return new File(parts, resolvedName, { type: resolvedMime });
+    }
+
+    function renderSaveReadyUI() {
+      const titleEl = document.getElementById('saveModalTitle');
+      const stateLoading = document.getElementById('saveStateLoading');
+      const stateReady = document.getElementById('saveStateReady');
+      const summaryEl = document.getElementById('saveReadySummary');
+      const guideEl = document.getElementById('saveReadyGuide');
+      const shareBtn = document.getElementById('btnTriggerNativeShare');
+      const shareBtnText = document.getElementById('btnTriggerNativeShareText');
+      const dlBtn = document.getElementById('btnTriggerBlobDownload');
+      const dlBtnText = document.getElementById('btnTriggerBlobDownloadText');
+      const fallbackImgBox = document.getElementById('saveFallbackImageBox');
+      const fallbackImg = document.getElementById('saveFallbackImg');
+      const indivBox = document.getElementById('saveIndividualFilesBox');
+      const nonMediaBox = document.getElementById('saveNonMediaNotice');
+      const nonMediaText = document.getElementById('saveNonMediaText');
+
+      stateLoading.classList.add('hidden');
+      stateReady.classList.remove('hidden');
+      fallbackImgBox.classList.add('hidden');
+      shareBtn.classList.add('hidden');
+      shareBtn.disabled = false;
+      dlBtn.disabled = false;
+      indivBox.classList.add('hidden');
+      nonMediaBox.classList.add('hidden');
+
+      const allCount = preparedAllFiles.length;
+      const mediaCount = preparedMediaFiles.length;
+      const hasImage = preparedAllFiles.some((f) => (f.type || '').startsWith('image/'));
+      const hasVideo = preparedAllFiles.some((f) => (f.type || '').startsWith('video/'));
+
+      if (preparedNonMediaMetas.length > 0) {
+        nonMediaText.textContent = `มีไฟล์เอกสารอีก ${preparedNonMediaMetas.length} ไฟล์ที่ไม่ใช่รูป/วิดีโอ สามารถกดดึงและดาวน์โหลดแยกด้านล่างได้`;
+        nonMediaBox.classList.remove('hidden');
+      }
+
+      if (isIOS) {
+        const shareCandidate = mediaCount > 0 ? preparedMediaFiles : preparedAllFiles;
+        const shareSupported = canShareFiles(shareCandidate);
+        preparedShareFiles = shareSupported ? shareCandidate : [];
+
+        titleEl.textContent = mediaCount > 0
+          ? `พร้อมบันทึกลงแอพภาพถ่ายแล้ว (${allCount} ไฟล์)`
+          : `พร้อมดาวน์โหลดแล้ว (${allCount} ไฟล์)`;
+        summaryEl.textContent = mediaCount > 0
+          ? `พร้อมบันทึกลงแอพภาพถ่ายแล้ว (${allCount} ไฟล์)`
+          : `เตรียมไฟล์เสร็จสมบูรณ์ (${allCount} ไฟล์)`;
+
+        if (shareSupported) {
+          let itemWord;
+          if (hasImage && hasVideo) {
+            itemWord = `บันทึก ${shareCandidate.length} รายการ`;
+          } else if (hasVideo && !hasImage) {
+            itemWord = shareCandidate.length === 1 ? 'บันทึกวิดีโอ' : `บันทึก ${shareCandidate.length} วิดีโอ`;
+          } else if (hasImage) {
+            itemWord = shareCandidate.length === 1 ? 'บันทึกภาพ' : `บันทึก ${shareCandidate.length} ภาพ`;
+          } else {
+            itemWord = 'บันทึกลงแอปไฟล์ (Save to Files)';
+          }
+
+          guideEl.innerHTML = `แตะปุ่มด้านล่าง จากนั้นในเมนูแชร์ของ iPhone ให้เลื่อนลงและเลือก <strong>"${itemWord}"</strong>`;
+          shareBtnText.textContent = mediaCount > 0
+            ? `แตะเพื่อบันทึกลงแอพภาพถ่าย (${shareCandidate.length} ไฟล์)`
+            : `แชร์ / บันทึกลงแอปไฟล์ (${shareCandidate.length} ไฟล์)`;
+          shareBtn.className = 'w-full py-3.5 px-4 rounded-xl bg-[#2b3f24] hover:bg-[#1f301a] active:scale-[0.99] disabled:opacity-60 text-[#e4c66d] font-bold text-sm shadow-md border-b-2 border-[#c9a23f] flex items-center justify-center gap-2 transition';
+          shareBtn.classList.remove('hidden');
+
+          dlBtnText.textContent = allCount === 1
+            ? 'หรือดาวน์โหลดลงแอพไฟล์ (1 ไฟล์)'
+            : `หรือดาวน์โหลดรวมเป็นไฟล์ ZIP (${allCount} ไฟล์)`;
+          dlBtn.className = 'w-full py-2.5 px-4 rounded-xl border border-[#c5ceba] bg-white hover:bg-stone-50 disabled:opacity-60 text-stone-600 font-medium text-xs flex items-center justify-center gap-2 transition';
+        } else {
+          if (allCount === 1 && hasImage) {
+            const blobUrl = URL.createObjectURL(preparedAllFiles[0]);
+            activeFallbackBlobUrls.push(blobUrl);
+            fallbackImg.src = blobUrl;
+            fallbackImgBox.classList.remove('hidden');
+            guideEl.innerHTML = 'เบราว์เซอร์นี้ไม่รองรับหน้าต่างแชร์อัตโนมัติ กรุณา <strong>แตะค้างที่รูปด้านล่าง</strong> แล้วเลือก <strong>"บันทึกลงในแอพภาพถ่าย"</strong>';
+          } else {
+            guideEl.innerHTML = 'เบราว์เซอร์นี้ไม่รองรับการแชร์หลายไฟล์อัตโนมัติ แนะนำให้เปิดใน <strong>Safari</strong> หรือกดดาวน์โหลดด้านล่าง';
+          }
+          dlBtnText.textContent = allCount === 1
+            ? 'ดาวน์โหลดลงแอพไฟล์ (1 ไฟล์)'
+            : `ดาวน์โหลดรวมเป็นไฟล์ ZIP (${allCount} ไฟล์)`;
+          dlBtn.className = 'w-full py-3 px-4 rounded-xl bg-[#2b3f24] hover:bg-[#1f301a] disabled:opacity-60 text-[#e4c66d] font-semibold text-sm flex items-center justify-center gap-2 transition';
+        }
+
+        if (allCount > 1) {
+          renderIndividualFileButtons();
+        }
+      } else if (isAndroid) {
+        const canShareAll = canShareFiles(preparedAllFiles);
+        const canShareMedia = !canShareAll && mediaCount > 0 && canShareFiles(preparedMediaFiles);
+        preparedShareFiles = canShareAll ? preparedAllFiles : (canShareMedia ? preparedMediaFiles : []);
+
+        titleEl.textContent = `พร้อมบันทึกลงแกลเลอรีแล้ว (${allCount} ไฟล์)`;
+        summaryEl.textContent = `เตรียมไฟล์ต้นฉบับพร้อมแล้ว (${allCount} ไฟล์)`;
+
+        if (allCount === 1) {
+          guideEl.innerHTML = 'แตะ <strong>"บันทึกลงแกลเลอรี / เครื่อง"</strong> เพื่อบันทึกไฟล์ลงโฟลเดอร์ Download (จะขึ้นในแกลเลอรี / Google Photos อัตโนมัติ)';
+          dlBtnText.textContent = 'บันทึกลงแกลเลอรี / เครื่อง (1 ไฟล์)';
+          dlBtn.className = 'w-full py-3.5 px-4 rounded-xl bg-[#2b3f24] hover:bg-[#1f301a] active:scale-[0.99] disabled:opacity-60 text-[#e4c66d] font-bold text-sm shadow-md border-b-2 border-[#c9a23f] flex items-center justify-center gap-2 transition';
+
+          if (preparedShareFiles.length > 0) {
+            shareBtnText.textContent = 'แชร์เข้าแอพอื่น เช่น Google Photos / LINE (1 ไฟล์)';
+            shareBtn.className = 'w-full py-3 px-4 rounded-xl border border-[#c5ceba] bg-[#edf1e7] hover:bg-[#dfe6d6] disabled:opacity-60 text-[#1e2e19] font-semibold text-xs flex items-center justify-center gap-2 transition';
+            shareBtn.classList.remove('hidden');
+          }
+        } else {
+          const shareNote = canShareMedia
+            ? ` (แชร์ได้เฉพาะสื่อ ${mediaCount} ไฟล์ ส่วนเอกสารให้โหลดจากไฟล์ ZIP หรือรายไฟล์ด้านล่าง)`
+            : '';
+          guideEl.innerHTML = `เลือกแชร์หลายไฟล์เข้าแอพอื่น ดาวน์โหลดรวมเป็นไฟล์ <strong>ZIP (${allCount} ไฟล์)</strong> หรือแตะบันทึกรายไฟล์ด้านล่าง${shareNote}`;
+
+          if (preparedShareFiles.length > 0) {
+            shareBtnText.textContent = `แชร์ / บันทึกหลายไฟล์เข้าแกลเลอรีหรือแอพอื่น (${preparedShareFiles.length} ไฟล์)`;
+            shareBtn.className = 'w-full py-3.5 px-4 rounded-xl bg-[#2b3f24] hover:bg-[#1f301a] active:scale-[0.99] disabled:opacity-60 text-[#e4c66d] font-bold text-sm shadow-md border-b-2 border-[#c9a23f] flex items-center justify-center gap-2 transition';
+            shareBtn.classList.remove('hidden');
+
+            dlBtnText.textContent = `ดาวน์โหลดรวมเป็นไฟล์ ZIP (${allCount} ไฟล์)`;
+            dlBtn.className = 'w-full py-3 px-4 rounded-xl border border-[#c5ceba] bg-[#edf1e7] hover:bg-[#dfe6d6] disabled:opacity-60 text-[#1e2e19] font-semibold text-xs flex items-center justify-center gap-2 transition';
+          } else {
+            dlBtnText.textContent = `ดาวน์โหลดรวมเป็นไฟล์ ZIP (${allCount} ไฟล์)`;
+            dlBtn.className = 'w-full py-3.5 px-4 rounded-xl bg-[#2b3f24] hover:bg-[#1f301a] active:scale-[0.99] disabled:opacity-60 text-[#e4c66d] font-bold text-sm shadow-md border-b-2 border-[#c9a23f] flex items-center justify-center gap-2 transition';
+          }
+          renderIndividualFileButtons();
+        }
+      } else {
+        // Desktop: ไม่สั่ง Auto-Download โดยไม่มี User Click (แก้ปัญหา Popup/Multi-download block)
+        titleEl.textContent = `พร้อมดาวน์โหลดลงเครื่องแล้ว (${allCount} ไฟล์)`;
+        summaryEl.textContent = `เตรียมไฟล์เสร็จสมบูรณ์ (${allCount} ไฟล์)`;
+
+        if (allCount === 1) {
+          guideEl.textContent = 'คลิกปุ่มด้านล่างเพื่อบันทึกไฟล์ต้นฉบับลงเครื่องของคุณทันที';
+          dlBtnText.textContent = 'ดาวน์โหลดไฟล์ลงเครื่อง (1 ไฟล์)';
+        } else {
+          guideEl.textContent = 'คลิกปุ่มด้านล่างเพื่อดาวน์โหลดทั้งหมดรวมเป็นไฟล์ ZIP ในคลิกเดียว (รองรับชื่อไฟล์ภาษาไทย) หรือคลิกโหลดแยกทีละไฟล์';
+          dlBtnText.textContent = `ดาวน์โหลดรวมเป็นไฟล์ ZIP (${allCount} ไฟล์)`;
+          renderIndividualFileButtons();
+        }
+        dlBtn.className = 'w-full py-3.5 px-4 rounded-xl bg-[#2b3f24] hover:bg-[#1f301a] active:scale-[0.99] disabled:opacity-60 text-[#e4c66d] font-bold text-sm shadow-md border-b-2 border-[#c9a23f] flex items-center justify-center gap-2 transition';
+      }
+    }
+
+    function renderIndividualFileButtons() {
+      const box = document.getElementById('saveIndividualFilesBox');
+      const list = document.getElementById('saveIndividualFilesList');
+      if (!preparedAllFiles || preparedAllFiles.length <= 1) {
+        box.classList.add('hidden');
+        list.innerHTML = '';
+        return;
+      }
+      box.classList.remove('hidden');
+      list.innerHTML = preparedAllFiles.map((file, idx) => `
+        <li class="flex items-center justify-between gap-2 px-3 py-2 text-xs">
+          <div class="min-w-0 flex-1">
+            <p class="font-medium text-stone-700 truncate" title="${escapeHtml(file.name)}">${escapeHtml(file.name)}</p>
+            <p class="text-[11px] text-stone-400">${formatBytes(file.size)}</p>
+          </div>
+          <button
+            type="button"
+            onclick="downloadSinglePreparedFile(${idx})"
+            class="shrink-0 px-2.5 py-1.5 rounded-lg bg-[#edf1e7] hover:bg-[#dce4d2] text-[#1e2e19] border border-[#cad3be] font-semibold text-[11px] transition"
+          >
+            บันทึก
+          </button>
+        </li>
+      `).join('');
+    }
+
+    function scheduleBlobDownload(blobOrFile, filename) {
+      const blobUrl = URL.createObjectURL(blobOrFile);
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = filename;
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+
+      // คง Blob URL ไว้ 60 วินาที แยกอิสระจาก State ของ Modal เพื่อไม่ให้ตัดไฟล์ก่อนเขียนเสร็จ
+      setTimeout(() => {
+        try { URL.revokeObjectURL(blobUrl); } catch (_) {}
+      }, BLOB_REVOKE_DELAY_MS);
+    }
+
+    function downloadSinglePreparedFile(index) {
+      const file = preparedAllFiles[index];
+      if (!file) return;
+      scheduleBlobDownload(file, file.name);
+      showToast(`เริ่มบันทึกไฟล์ "${file.name}" แล้ว`, 'success');
+    }
+
+    function triggerNativeShareNow() {
+      if (isSharing) return;
+      const filesToShare = preparedShareFiles.length > 0
+        ? preparedShareFiles
+        : (preparedMediaFiles.length > 0 ? preparedMediaFiles : preparedAllFiles);
+      if (!filesToShare || filesToShare.length === 0) return;
+
+      if (!canShareFiles(filesToShare)) {
+        showToast('เบราว์เซอร์นี้ไม่รองรับการแชร์ไฟล์ กรุณากดดาวน์โหลดแทน', 'error');
+        return;
+      }
+
+      isSharing = true;
+      const shareBtn = document.getElementById('btnTriggerNativeShare');
+      if (shareBtn) shareBtn.disabled = true;
+
+      navigator.share({ files: filesToShare })
+        .then(() => {
+          showToast('เปิดเมนูแชร์เรียบร้อยแล้ว!', 'success');
+          if (preparedNonMediaMetas.length === 0) {
+            cancelAndCloseSaveModal();
+          }
+        })
+        .catch((err) => {
+          if (err && err.name === 'AbortError') return;
+          console.error('Web Share error:', err);
+          showToast('ไม่สามารถเปิดเมนูแชร์ได้: ' + (err && err.message ? err.message : 'ไม่รองรับ'), 'error');
+        })
+        .finally(() => {
+          isSharing = false;
+          if (shareBtn) shareBtn.disabled = false;
+        });
+    }
+
+    async function triggerPrimaryDownloadAction() {
+      if (isDownloadingBlob || !preparedAllFiles || preparedAllFiles.length === 0) return;
+
+      isDownloadingBlob = true;
+      const myJobId = saveJobId;
+      const dlBtn = document.getElementById('btnTriggerBlobDownload');
+      const dlBtnText = document.getElementById('btnTriggerBlobDownloadText');
+      const prevText = dlBtnText.textContent;
+      dlBtn.disabled = true;
+
+      try {
+        if (preparedAllFiles.length === 1) {
+          const singleFile = preparedAllFiles[0];
+          scheduleBlobDownload(singleFile, singleFile.name);
+          showToast(
+            isAndroid
+              ? `บันทึกไฟล์ "${singleFile.name}" แล้ว ตรวจสอบในแกลเลอรี / โฟลเดอร์ Download`
+              : `เริ่มดาวน์โหลด "${singleFile.name}" แล้ว`,
+            'success'
+          );
+
+          if (!isIOS && preparedNonMediaMetas.length === 0) {
+            if (saveModalAutoCloseTimer) clearTimeout(saveModalAutoCloseTimer);
+            saveModalAutoCloseTimer = setTimeout(() => {
+              saveModalAutoCloseTimer = null;
+              if (myJobId === saveJobId) cancelAndCloseSaveModal();
+            }, 1200);
+          }
+        } else {
+          dlBtnText.textContent = `กำลังรวมไฟล์ ZIP (${preparedAllFiles.length} ไฟล์)...`;
+          const zipBlob = await buildZipBlob(preparedAllFiles);
+          if (myJobId !== saveJobId || saveCancelled) return;
+
+          const zipName = `3Bpic_${getTodayBangkokISO()}_${preparedAllFiles.length}files.zip`;
+          scheduleBlobDownload(zipBlob, zipName);
+          showToast(`เริ่มดาวน์โหลดไฟล์ ZIP (${preparedAllFiles.length} ไฟล์) แล้ว`, 'success');
+        }
+      } catch (err) {
+        console.error('Download/ZIP error:', err);
+        showToast('ไม่สามารถสร้างไฟล์ดาวน์โหลดได้: ' + (err && err.message ? err.message : String(err)), 'error');
+      } finally {
+        isDownloadingBlob = false;
+        if (myJobId === saveJobId) {
+          dlBtn.disabled = false;
+          dlBtnText.textContent = prevText;
+        }
+      }
+    }
+
+    function prepareNonMediaExtrasFlow() {
+      if (!preparedNonMediaMetas || preparedNonMediaMetas.length === 0) return;
+      const extras = preparedNonMediaMetas.slice();
+      startSaveFilesFlow(extras);
+    }
+
+    function updateSaveProgress(text, percent, detail) {
+      document.getElementById('saveProgressText').textContent = text;
+      document.getElementById('saveProgressPercent').textContent = percent + '%';
+      document.getElementById('saveProgressBar').style.width = percent + '%';
+      document.getElementById('saveProgressDetail').textContent = detail || '';
+    }
+
+    function revokeFallbackBlobUrls() {
+      activeFallbackBlobUrls.forEach((u) => {
+        try { URL.revokeObjectURL(u); } catch (_) {}
+      });
+      activeFallbackBlobUrls = [];
+    }
+
+    function cancelAndCloseSaveModal() {
+      saveCancelled = true;
+      saveJobId += 1;
+      isSharing = false;
+      isDownloadingBlob = false;
+
+      if (saveAbortController) {
+        try { saveAbortController.abort(); } catch (_) {}
+        saveAbortController = null;
+      }
+      if (saveModalAutoCloseTimer) {
+        clearTimeout(saveModalAutoCloseTimer);
+        saveModalAutoCloseTimer = null;
+      }
+
+      document.getElementById('saveModal').classList.add('hidden');
+      document.getElementById('saveFallbackImg').src = '';
+      document.getElementById('saveIndividualFilesList').innerHTML = '';
+      preparedMediaFiles = [];
+      preparedAllFiles = [];
+      preparedShareFiles = [];
+      preparedNonMediaMetas = [];
+      revokeFallbackBlobUrls();
+    }
+
+    /* =========================================================================
+     * PURE-JS ZERO-DEPENDENCY ZIP BUILDER (STORE MODE + UTF-8 BIT 11)
+     * รองรับชื่อไฟล์ภาษาไทยอย่างถูกต้องบน Windows / macOS / iOS / Android
+     * ========================================================================= */
+
+    const CRC32_TABLE = (() => {
+      const table = new Uint32Array(256);
+      for (let i = 0; i < 256; i++) {
+        let c = i;
+        for (let k = 0; k < 8; k++) {
+          c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+        }
+        table[i] = c >>> 0;
+      }
+      return table;
+    })();
+
+    function computeCrc32(bytes) {
+      let crc = 0xFFFFFFFF;
+      for (let i = 0; i < bytes.length; i++) {
+        crc = CRC32_TABLE[(crc ^ bytes[i]) & 0xFF] ^ (crc >>> 8);
+      }
+      return (crc ^ 0xFFFFFFFF) >>> 0;
+    }
+
+    function makeUniqueZipEntryName(rawName, usedNames) {
+      const clean = String(rawName || 'file').replace(/[\/\\]/g, '_');
+      if (!usedNames.has(clean)) {
+        usedNames.add(clean);
+        return clean;
+      }
+      const dotIdx = clean.lastIndexOf('.');
+      const base = dotIdx > 0 ? clean.slice(0, dotIdx) : clean;
+      const ext = dotIdx > 0 ? clean.slice(dotIdx) : '';
+      let n = 2;
+      while (usedNames.has(`${base} (${n})${ext}`)) n += 1;
+      const unique = `${base} (${n})${ext}`;
+      usedNames.add(unique);
+      return unique;
+    }
+
+    async function buildZipBlob(files) {
+      const encoder = new TextEncoder();
+      const localParts = [];
+      const centralParts = [];
+      const usedNames = new Set();
+      let offset = 0;
+
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        const entryName = makeUniqueZipEntryName(file.name, usedNames);
+        const nameBytes = encoder.encode(entryName);
+        const data = new Uint8Array(await file.arrayBuffer());
+        const crc = computeCrc32(data);
+
+        const d = new Date(file.lastModified || Date.now());
+        const dosTime = ((d.getHours() & 0x1F) << 11) | ((d.getMinutes() & 0x3F) << 5) | ((d.getSeconds() >> 1) & 0x1F);
+        const dosDate = ((Math.max(1980, d.getFullYear()) - 1980) << 9) | (((d.getMonth() + 1) & 0x0F) << 5) | (d.getDate() & 0x1F);
+
+        // Local File Header (30 bytes + filename)
+        const lfh = new Uint8Array(30 + nameBytes.length);
+        const lfhView = new DataView(lfh.buffer);
+        lfhView.setUint32(0, 0x04034B50, true);
+        lfhView.setUint16(4, 20, true);           // version needed: 2.0
+        lfhView.setUint16(6, 0x0800, true);       // UTF-8 filename flag (bit 11)
+        lfhView.setUint16(8, 0, true);            // compression: STORE (0)
+        lfhView.setUint16(10, dosTime, true);
+        lfhView.setUint16(12, dosDate, true);
+        lfhView.setUint32(14, crc, true);
+        lfhView.setUint32(18, data.length, true);
+        lfhView.setUint32(22, data.length, true);
+        lfhView.setUint16(26, nameBytes.length, true);
+        lfhView.setUint16(28, 0, true);
+        lfh.set(nameBytes, 30);
+
+        // Central Directory Header (46 bytes + filename)
+        const cdh = new Uint8Array(46 + nameBytes.length);
+        const cdhView = new DataView(cdh.buffer);
+        cdhView.setUint32(0, 0x02014B50, true);
+        cdhView.setUint16(4, 20, true);           // version made by
+        cdhView.setUint16(6, 20, true);           // version needed
+        cdhView.setUint16(8, 0x0800, true);       // UTF-8 filename flag (bit 11)
+        cdhView.setUint16(10, 0, true);           // compression: STORE (0)
+        cdhView.setUint16(12, dosTime, true);
+        cdhView.setUint16(14, dosDate, true);
+        cdhView.setUint32(16, crc, true);
+        cdhView.setUint32(20, data.length, true);
+        cdhView.setUint32(24, data.length, true);
+        cdhView.setUint16(28, nameBytes.length, true);
+        cdhView.setUint16(30, 0, true);
+        cdhView.setUint16(32, 0, true);
+        cdhView.setUint16(34, 0, true);
+        cdhView.setUint16(36, 0, true);
+        cdhView.setUint32(38, 0, true);
+        cdhView.setUint32(42, offset, true);      // relative offset of local header
+        cdh.set(nameBytes, 46);
+
+        localParts.push(lfh, data);
+        centralParts.push(cdh);
+        offset += lfh.length + data.length;
+      }
+
+      const cdSize = centralParts.reduce((sum, p) => sum + p.length, 0);
+      const eocd = new Uint8Array(22);
+      const eocdView = new DataView(eocd.buffer);
+      eocdView.setUint32(0, 0x06054B50, true);
+      eocdView.setUint16(4, 0, true);
+      eocdView.setUint16(6, 0, true);
+      eocdView.setUint16(8, files.length, true);
+      eocdView.setUint16(10, files.length, true);
+      eocdView.setUint32(12, cdSize, true);
+      eocdView.setUint32(16, offset, true);
+      eocdView.setUint16(20, 0, true);
+
+      return new Blob([...localParts, ...centralParts, eocd], { type: 'application/zip' });
+    }
+
+    /* =========================================================================
+     * PREVIEW MODAL (AUTHENTICATED THUMBNAIL / VIDEO BLOB PLAYER)
+     * ========================================================================= */
+
+    function handlePreviewImgError(imgEl) {
+      if (!imgEl || !imgEl.parentElement) return;
+      imgEl.parentElement.innerHTML = `
+        <div class="p-8 text-center text-stone-300 text-xs space-y-2">
+          <p>ไม่สามารถแสดงภาพตัวอย่างได้</p>
+          <p class="text-stone-400">กรุณากดปุ่มบันทึกลงเครื่องด้านล่างเพื่อเปิดไฟล์ต้นฉบับ</p>
+        </div>
+      `;
+    }
+
+    function cleanupPreviewMedia() {
+      if (previewAbortController) {
+        try { previewAbortController.abort(); } catch (_) {}
+        previewAbortController = null;
+      }
+      if (previewVideoBlobUrl) {
+        try { URL.revokeObjectURL(previewVideoBlobUrl); } catch (_) {}
+        previewVideoBlobUrl = '';
+      }
+    }
+
+    async function openPreviewModal(index) {
+      const file = currentFiles[index];
+      if (!file) return;
+
+      cleanupPreviewMedia();
+      previewedFile = file;
+      const myReqId = ++previewReqId;
+      previewAbortController = new AbortController();
+      const mySignal = previewAbortController.signal;
+
+      const modal = document.getElementById('previewModal');
+      const title = document.getElementById('previewTitle');
+      const body = document.getElementById('previewBody');
+      const meta = document.getElementById('previewMeta');
+      const saveBtn = document.getElementById('previewSavePhotosBtn');
+      const saveLabel = document.getElementById('previewSavePhotosLabel');
+      const hintBar = document.getElementById('previewHintBar');
+
+      title.textContent = file.name;
+      meta.textContent = `${file.isGoogleDoc ? 'Google Docs (PDF)' : formatBytes(file.size)} • ${file.createdDateStr || ''}`;
+
+      const isImage = (file.mimeType || '').startsWith('image/');
+      const isVideo = (file.mimeType || '').startsWith('video/');
+      const isMedia = isImage || isVideo;
+
+      saveBtn.classList.remove('hidden');
+      if (isMedia) {
+        saveLabel.textContent = isIOS ? 'บันทึกลงแอพภาพถ่าย' : (isAndroid ? 'บันทึกลงแกลเลอรี' : 'ดาวน์โหลดไฟล์นี้');
+        hintBar.classList.toggle('hidden', !isIOS);
+      } else {
+        saveLabel.textContent = 'ดาวน์โหลดไฟล์นี้';
+        hintBar.classList.add('hidden');
+      }
+
+      // แสดงสถานะกำลังโหลด (หรือใช้ภาพย่อใน Cache ระหว่างรอภาพความละเอียดสูง)
+      const cachedThumb = thumbnailCache.get(file.id);
+      body.innerHTML = `
+        <div class="flex flex-col items-center justify-center gap-3 p-6 text-stone-300">
+          ${cachedThumb ? `<img src="${escapeHtml(cachedThumb)}" alt="${escapeHtml(file.name)}" class="max-h-[45vh] w-auto object-contain opacity-60 rounded-lg" />` : ''}
+          <div class="flex items-center gap-2 text-xs">
+            <span class="spinner"></span>
+            <span>กำลังโหลดตัวอย่างไฟล์...</span>
+          </div>
+        </div>
+      `;
+
+      modal.classList.remove('hidden');
+
+      try {
+        const thumbRes = await runServerWithOptions('getFileThumbnail', [{
+          fileId: file.id,
+          size: 'preview'
+        }], { signal: mySignal });
+
+        if (myReqId !== previewReqId) return;
+
+        let dataUrl = (thumbRes && thumbRes.base64)
+          ? `data:${thumbRes.mimeType || 'image/jpeg'};base64,${thumbRes.base64}`
+          : (cachedThumb || '');
+
+        if (isImage) {
+          if (dataUrl) {
+            body.innerHTML = `
+              <img
+                src="${escapeHtml(dataUrl)}"
+                alt="${escapeHtml(file.name)}"
+                onerror="handlePreviewImgError(this)"
+                class="saveable-img max-h-[62vh] w-auto object-contain"
+              />
+            `;
+          } else {
+            body.innerHTML = `
+              <div class="p-8 text-center text-stone-300 text-xs space-y-2">
+                <p>ไม่พบภาพตัวอย่างสำหรับไฟล์นี้</p>
+                <p class="text-stone-400">กรุณากดปุ่มด้านล่างเพื่อดาวน์โหลดไฟล์ต้นฉบับ</p>
+              </div>
+            `;
+          }
+        } else if (isVideo) {
+          body.innerHTML = `
+            <div class="relative w-full h-full min-h-[280px] flex flex-col items-center justify-center p-4 gap-3 text-center">
+              ${dataUrl ? `<img src="${escapeHtml(dataUrl)}" alt="${escapeHtml(file.name)}" class="max-h-[48vh] w-auto object-contain rounded-xl opacity-80" />` : ''}
+              <button
+                type="button"
+                onclick="loadPreviewVideoBlob()"
+                class="px-4 py-2.5 rounded-xl bg-[#c9a23f] hover:bg-[#b89132] text-[#141d11] font-bold text-xs shadow-lg flex items-center gap-2 transition"
+              >
+                <svg class="w-4 h-4 shrink-0" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                <span>โหลดวิดีโอเพื่อเล่น (${formatBytes(file.size)})</span>
+              </button>
+              <p class="text-[11px] text-stone-400">หรือกดปุ่มด้านล่างเพื่อบันทึกลงแอพภาพถ่ายโดยตรง</p>
+            </div>
+          `;
+        } else {
+          if (dataUrl) {
+            body.innerHTML = `
+              <div class="flex flex-col items-center justify-center p-4 gap-2">
+                <img src="${escapeHtml(dataUrl)}" alt="${escapeHtml(file.name)}" class="max-h-[55vh] w-auto object-contain rounded-lg bg-white" />
+                <p class="text-[11px] text-stone-400">ตัวอย่างหน้าแรก • กด "ดาวน์โหลดไฟล์นี้" ด้านล่างเพื่อรับไฟล์ฉบับเต็ม</p>
+              </div>
+            `;
+          } else {
+            body.innerHTML = `
+              <div class="p-8 text-center text-stone-300 space-y-2">
+                <svg class="w-12 h-12 mx-auto text-[#e4c66d]" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
+                </svg>
+                <p class="text-xs font-medium">${escapeHtml(file.name)}</p>
+                <p class="text-[11px] text-stone-400">กดปุ่ม "ดาวน์โหลดไฟล์นี้" ด้านล่างเพื่อเปิดเอกสาร</p>
+              </div>
+            `;
+          }
+        }
+      } catch (err) {
+        if (myReqId !== previewReqId || (err && (err.isCancelled || err.name === 'AbortError'))) return;
+        body.innerHTML = `
+          <div class="p-8 text-center text-stone-300 text-xs space-y-2">
+            <p>ไม่สามารถโหลดตัวอย่างไฟล์ได้</p>
+            <p class="text-stone-400">กรุณากดปุ่มด้านล่างเพื่อดาวน์โหลดไฟล์ต้นฉบับ</p>
+          </div>
+        `;
+      }
+    }
+
+    async function loadPreviewVideoBlob() {
+      const file = previewedFile;
+      if (!file) return;
+
+      const memCap = isMobile ? MOBILE_MEMORY_CAP_BYTES : DESKTOP_MEMORY_CAP_BYTES;
+      if ((Number(file.size) || 0) > memCap) {
+        showToast(`วิดีโอมีขนาด ${formatBytes(file.size)} เกินขีดจำกัดความจำสำหรับการเล่นในหน้าเว็บ`, 'error');
+        return;
+      }
+
+      cleanupPreviewMedia();
+      const myReqId = ++previewReqId;
+      previewAbortController = new AbortController();
+      const mySignal = previewAbortController.signal;
+      const body = document.getElementById('previewBody');
+
+      body.innerHTML = `
+        <div class="flex flex-col items-center justify-center gap-3 p-6 text-stone-200 w-full max-w-xs">
+          <div class="spinner"></div>
+          <p id="previewVideoProgressText" class="text-xs text-center">กำลังโหลดวิดีโอ... 0%</p>
+        </div>
+      `;
+
+      try {
+        const videoFile = await fetchDriveFileAsFile(file, (loaded, total) => {
+          if (myReqId !== previewReqId || mySignal.aborted) return;
+          const pct = total > 0 ? Math.min(99, Math.round((loaded / total) * 100)) : 50;
+          const el = document.getElementById('previewVideoProgressText');
+          if (el) el.textContent = `กำลังโหลดวิดีโอ... ${pct}% (${formatBytes(loaded)} / ${formatBytes(total)})`;
+        }, null, mySignal);
+
+        if (myReqId !== previewReqId || mySignal.aborted) return;
+
+        previewVideoBlobUrl = URL.createObjectURL(videoFile);
+        body.innerHTML = '';
+        const videoEl = document.createElement('video');
+        videoEl.src = previewVideoBlobUrl;
+        videoEl.controls = true;
+        videoEl.playsInline = true;
+        videoEl.className = 'max-h-[62vh] w-full bg-black';
+        body.appendChild(videoEl);
+      } catch (err) {
+        if (myReqId !== previewReqId || (err && (err.isCancelled || err.name === 'AbortError'))) return;
+        if (!err.isAuthError) {
+          showToast('โหลดวิดีโอไม่สำเร็จ: ' + err.message, 'error');
+        }
+        body.innerHTML = '<div class="p-8 text-center text-stone-300 text-xs">ไม่สามารถโหลดวิดีโอเพื่อเล่นได้ กรุณากดปุ่มบันทึกลงเครื่องด้านล่าง</div>';
+      }
+    }
+
+    function savePreviewedFileToPhotos() {
+      const file = previewedFile;
+      if (!file) return;
+      closePreviewModal();
+      startSaveFilesFlow([file]);
+    }
+
+    function closePreviewModal() {
+      previewReqId += 1;
+      previewedFile = null;
+      cleanupPreviewMedia();
+      document.getElementById('previewModal').classList.add('hidden');
+      document.getElementById('previewBody').innerHTML = '';
+    }
+
+    /* =========================================================================
+     * DUAL-MODE SERVER BRIDGE WITH SESSION TOKEN & ABORT SUPPORT
+     * ========================================================================= */
+
+    function handleAuthRejection(message) {
+      uploadAbortGeneration += 1;
+      clearStoredSession();
+      showPinLockScreen(message || 'เซสชันหมดอายุ กรุณากรอกรหัส PIN ใหม่');
+      const err = new Error(message || 'AUTH_REQUIRED');
+      err.isAuthError = true;
+      return err;
+    }
+
+    function runServer(fnName, ...args) {
+      return runServerWithOptions(fnName, args, {});
+    }
+
+    function runServerWithOptions(fnName, args, opts) {
+      const signal = opts && opts.signal ? opts.signal : undefined;
+
+      if (isInGAS) {
+        return new Promise((resolve, reject) => {
+          if (signal && signal.aborted) {
+            reject(createAbortError());
+            return;
+          }
+          google.script.run
+            .withSuccessHandler((res) => {
+              if (signal && signal.aborted) {
+                reject(createAbortError());
+                return;
+              }
+              resolve(res);
+            })
+            .withFailureHandler((err) => {
+              const msg = err && err.message ? err.message : String(err);
+              const idx = msg.indexOf('AUTH_REQUIRED:');
+              if (idx !== -1) {
+                reject(handleAuthRejection(msg.slice(idx + 'AUTH_REQUIRED:'.length).trim()));
+              } else {
+                reject(new Error(msg));
+              }
+            })
+            .apiGateway(fnName, args, activeSessionToken);
+        });
+      }
+
+      if (!activeApiUrl) {
+        return Promise.reject(new Error('ยังไม่ได้ตั้งค่าลิงก์ Google Apps Script Web App URL'));
+      }
+
+      const fetchOpts = {
+        method: 'POST',
+        redirect: 'follow',
+        headers: {
+          'Content-Type': 'text/plain;charset=utf-8'
+        },
+        body: JSON.stringify({
+          action: fnName,
+          args: args,
+          token: activeSessionToken
+        })
+      };
+      if (signal) fetchOpts.signal = signal;
+
+      return fetch(activeApiUrl, fetchOpts)
+        .then(async (res) => {
+          const text = await res.text();
+          let json;
+          try {
+            json = JSON.parse(text);
+          } catch (_) {
+            throw new Error('เซิร์ฟเวอร์ตอบกลับไม่ใช่ JSON (ตรวจสอบว่า Deploy Apps Script เป็นเวอร์ชันล่าสุดและตั้งสิทธิ์ Anyone แล้ว)');
+          }
+          if (!json.ok) {
+            if (json.code === 'AUTH_REQUIRED') {
+              throw handleAuthRejection(json.error);
+            }
+            throw new Error(json.error || 'เกิดข้อผิดพลาดจากเซิร์ฟเวอร์');
+          }
+          return json.data;
+        });
+    }
+
+    /* =========================================================================
+     * UTILITIES
+     * ========================================================================= */
+
+    function base64ToUint8Array(base64) {
+      if (!base64) return new Uint8Array(0);
+      const binaryStr = atob(base64);
+      const len = binaryStr.length;
+      const bytes = new Uint8Array(len);
+      for (let i = 0; i < len; i++) {
+        bytes[i] = binaryStr.charCodeAt(i);
+      }
+      return bytes;
+    }
+
+    function readBlobAsBase64(blob) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const result = typeof reader.result === 'string' ? reader.result : '';
+          const commaIndex = result.indexOf(',');
+          resolve(commaIndex >= 0 ? result.substring(commaIndex + 1) : '');
+        };
+        reader.onerror = () => reject(new Error('ไม่สามารถอ่านไฟล์จากอุปกรณ์ได้'));
+        reader.onabort = () => reject(new Error('การอ่านไฟล์ถูกยกเลิก'));
+        reader.readAsDataURL(blob);
+      });
+    }
+
+    function getTodayBangkokISO() {
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Bangkok',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+      }).formatToParts(new Date());
+      const y = parts.find((p) => p.type === 'year').value;
+      const m = parts.find((p) => p.type === 'month').value;
+      const d = parts.find((p) => p.type === 'day').value;
+      return `${y}-${m}-${d}`;
+    }
+
+    function formatBytes(bytes) {
+      if (!bytes || bytes <= 0) return '0 B';
+      const k = 1024;
+      const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
+      const i = Math.min(sizes.length - 1, Math.floor(Math.log(bytes) / Math.log(k)));
+      return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toastContainer');
+      const colors = {
+        success: 'bg-[#1f3618] text-[#e4c66d] border border-[#c9a23f]/60',
+        error: 'bg-red-900 text-white border border-red-400/50',
+        info: 'bg-[#1b2717] text-stone-100 border border-[#4a6240]'
+      };
+      const el = document.createElement('div');
+      el.className = `pointer-events-auto cursor-pointer px-4 py-3 rounded-xl shadow-lg text-xs sm:text-sm font-medium transition-all ${colors[type] || colors.info}`;
+      el.title = 'แตะเพื่อปิดข้อความ';
+      el.textContent = message;
+
+      let dismissed = false;
+      const dismiss = () => {
+        if (dismissed) return;
+        dismissed = true;
+        el.style.opacity = '0';
+        el.style.transform = 'translateY(6px)';
+        setTimeout(() => el.remove(), 220);
+      };
+
+      el.addEventListener('click', dismiss);
+      container.appendChild(el);
+      setTimeout(dismiss, 4500);
+    }
+  </script>
+</body>
+</html>

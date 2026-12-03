@@ -1,0 +1,7 @@
+.DS_Store
+Thumbs.db
+*.log
+.clasp.json
+# ซ่อนไฟล์ Backend ออกจาก GitHub Public Repo เพื่อความปลอดภัยของรหัส PIN
+Code.gs
+appsscript.json
