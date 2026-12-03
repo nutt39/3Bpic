@@ -591,18 +591,45 @@
     </main>
   </div>
 
-  <!-- Preview Modal (แสดงตัวอย่างภาพ/วิดีโอ/เอกสารผ่าน Authenticated GAS Proxy) -->
+  <!-- Preview Modal (แสดงตัวอย่างภาพ/วิดีโอ/เอกสารผ่าน Authenticated GAS Proxy + Prev/Next) -->
   <div id="previewModal" class="hidden fixed inset-0 z-40 bg-[#0d140b]/85 backdrop-blur-sm flex items-center justify-center p-4" onclick="closePreviewModal()">
     <div class="bg-white rounded-2xl overflow-hidden w-full max-w-2xl shadow-2xl border border-[#c9a23f]/40 flex flex-col max-h-[92vh]" onclick="event.stopPropagation()">
-      <div class="flex items-center justify-between px-4 py-3 bg-[#1b2717] text-white border-b border-[#c9a23f]/50">
-        <h3 id="previewTitle" class="text-sm font-semibold truncate pr-3"></h3>
+      <div class="flex items-center justify-between gap-2 px-4 py-3 bg-[#1b2717] text-white border-b border-[#c9a23f]/50">
+        <div class="flex items-center gap-2 min-w-0 flex-1">
+          <h3 id="previewTitle" class="text-sm font-semibold truncate"></h3>
+          <span id="previewCounter" class="hidden text-[11px] font-medium text-[#e4c66d] bg-[#283a22] border border-[#c9a23f]/40 px-2 py-0.5 rounded-md shrink-0"></span>
+        </div>
         <button type="button" onclick="closePreviewModal()" class="p-1.5 rounded-lg hover:bg-white/10 text-stone-300 shrink-0" aria-label="ปิดหน้าต่างตัวอย่าง">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
           </svg>
         </button>
       </div>
-      <div id="previewBody" class="bg-black flex-1 flex items-center justify-center min-h-[280px] overflow-hidden relative"></div>
+      <div class="bg-black flex-1 relative flex items-center justify-center min-h-[280px] overflow-hidden">
+        <div id="previewBody" class="w-full h-full flex items-center justify-center"></div>
+        <button
+          id="previewPrevBtn"
+          type="button"
+          onclick="navigatePreview(-1)"
+          aria-label="ภาพก่อนหน้า"
+          class="hidden absolute left-2 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-[#1b2717]/80 hover:bg-[#2b3f24] disabled:opacity-30 disabled:cursor-not-allowed border border-[#c9a23f]/50 text-[#e4c66d] flex items-center justify-center shadow-lg transition"
+        >
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" />
+          </svg>
+        </button>
+        <button
+          id="previewNextBtn"
+          type="button"
+          onclick="navigatePreview(1)"
+          aria-label="ภาพถัดไป"
+          class="hidden absolute right-2 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-[#1b2717]/80 hover:bg-[#2b3f24] disabled:opacity-30 disabled:cursor-not-allowed border border-[#c9a23f]/50 text-[#e4c66d] flex items-center justify-center shadow-lg transition"
+        >
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
+          </svg>
+        </button>
+      </div>
       <div id="previewHintBar" class="hidden px-4 py-1.5 bg-[#f4f1e4] text-[#4c3f18] text-[11px] text-center border-t border-[#e2d4a5]">
         แตะปุ่ม "บันทึกลงแอพภาพถ่าย" ด้านล่างเพื่อบันทึกไฟล์ต้นฉบับความละเอียดเต็ม
       </div>
@@ -751,7 +778,8 @@
     const DOWNLOAD_CHUNK_SIZE = 3 * 1024 * 1024;         // Download: Chunk 3 MB
     const MOBILE_MEMORY_CAP_BYTES = 80 * 1024 * 1024;    // ป้องกันมือถือ RAM เต็ม (80 MB)
     const DESKTOP_MEMORY_CAP_BYTES = 150 * 1024 * 1024;  // ป้องกันเบราว์เซอร์ Desktop RAM เต็ม (150 MB)
-    const THUMB_BATCH_SIZE = 8;
+    const THUMB_BATCH_SIZE = 12;
+    const THUMB_CONCURRENCY = 2;
     const BLOB_REVOKE_DELAY_MS = 60000;                  // คง Blob URL ไว้ 60 วินาทีให้เบราว์เซอร์เขียนไฟล์เสร็จ
 
     // ตรวจจับแพลตฟอร์มและสภาพแวดล้อม
@@ -781,13 +809,18 @@
 
     // State แท็บดาวน์โหลด
     let monthsLoaded = false;
+    let currentFolderId = '';
     let currentFiles = [];
     let selectedDownloadIds = new Set();
     let monthFoldersReqId = 0;
     let jobsByMonthReqId = 0;
     let filesInFolderReqId = 0;
     let thumbBatchReqId = 0;
+    let thumbIntersectionObserver = null;
     const thumbnailCache = new Map();
+    const previewCache = new Map();
+    const noThumbCache = new Set();
+    const previewPrefetchInFlight = new Set();
 
     // State Preview Modal
     let previewedFile = null;
@@ -937,9 +970,18 @@
       }
     }
 
+    function clearAllMediaCaches() {
+      thumbnailCache.clear();
+      previewCache.clear();
+      noThumbCache.clear();
+      previewPrefetchInFlight.clear();
+    }
+
     function showPinLockScreen(errorMsg) {
       closePreviewModal();
       cancelAndCloseSaveModal();
+      disconnectThumbObserver();
+      clearAllMediaCaches();
 
       document.getElementById('appShell').classList.add('hidden');
       document.getElementById('pinLockScreen').classList.remove('hidden');
@@ -1010,7 +1052,9 @@
       logoutSessionBestEffort(tokenToRevoke);
 
       monthsLoaded = false;
-      thumbnailCache.clear();
+      currentFolderId = '';
+      disconnectThumbObserver();
+      clearAllMediaCaches();
       resetDownloadDropdownsAndView();
       resetUploadForm();
       document.getElementById('uploadSuccessBanner').classList.add('hidden');
@@ -1031,7 +1075,7 @@
 
     function clearStoredSession() {
       activeSessionToken = '';
-      thumbnailCache.clear();
+      clearAllMediaCaches();
       try {
         localStorage.removeItem(STORAGE_TOKEN_KEY);
         localStorage.removeItem(STORAGE_EXP_KEY);
@@ -1088,12 +1132,20 @@
 
     function bindGlobalModalEvents() {
       document.addEventListener('keydown', (e) => {
+        const previewModal = document.getElementById('previewModal');
+        if (!previewModal || previewModal.classList.contains('hidden')) return;
+
         if (e.key === 'Escape') {
-          const previewModal = document.getElementById('previewModal');
-          if (previewModal && !previewModal.classList.contains('hidden')) {
-            e.preventDefault();
-            closePreviewModal();
-          }
+          e.preventDefault();
+          closePreviewModal();
+        } else if (e.key === 'ArrowLeft') {
+          if (e.target && e.target.tagName === 'VIDEO') return;
+          e.preventDefault();
+          navigatePreview(-1);
+        } else if (e.key === 'ArrowRight') {
+          if (e.target && e.target.tagName === 'VIDEO') return;
+          e.preventDefault();
+          navigatePreview(1);
         }
       });
     }
@@ -1705,7 +1757,7 @@
       // รีเซ็ตมุมมองรายการไฟล์เสมอเมื่อรีโหลดรายการเดือน เพื่อไม่ให้ภาพเก่าค้างอยู่ใต้ Dropdown ที่ถูกรีเซ็ต
       resetDownloadFilesView('กรุณาเลือกเดือนและโฟลเดอร์งานเพื่อดูภาพถ่าย');
       if (forceReload) {
-        thumbnailCache.clear();
+        clearAllMediaCaches();
       }
 
       runServer('getMonthFolders')
@@ -1765,15 +1817,24 @@
         });
     }
 
+    function disconnectThumbObserver() {
+      if (thumbIntersectionObserver) {
+        try { thumbIntersectionObserver.disconnect(); } catch (_) {}
+        thumbIntersectionObserver = null;
+      }
+    }
+
     function loadFilesInJobFolder(folderId) {
       const myReqId = ++filesInFolderReqId;
       const myThumbReqId = ++thumbBatchReqId;
+      disconnectThumbObserver();
 
       const loadingEl = document.getElementById('filesLoadingState');
       const emptyEl = document.getElementById('filesEmptyState');
       const gridEl = document.getElementById('filesGrid');
       const toolbarEl = document.getElementById('downloadToolbar');
 
+      currentFolderId = folderId || '';
       currentFiles = [];
       selectedDownloadIds.clear();
       updateDownloadToolbar();
@@ -1783,16 +1844,35 @@
       toolbarEl.classList.add('hidden');
       loadingEl.classList.remove('hidden');
 
-      runServer('getFilesInFolder', folderId)
-        .then((files) => {
+      runServer('getFilesInFolder', { folderId: folderId, includeFirstThumbs: THUMB_BATCH_SIZE })
+        .then((res) => {
           if (myReqId !== filesInFolderReqId) return;
           loadingEl.classList.add('hidden');
-          currentFiles = files || [];
+
+          // รองรับทั้งโครงสร้าง v4.1 ({ files, thumbnails }) และโครงสร้างเดิม (Array)
+          const filesList = Array.isArray(res) ? res : ((res && Array.isArray(res.files)) ? res.files : []);
+          const bundledThumbs = (!Array.isArray(res) && res && res.thumbnails && typeof res.thumbnails === 'object')
+            ? res.thumbnails
+            : {};
+
+          currentFolderId = folderId;
+          currentFiles = filesList;
 
           if (currentFiles.length === 0) {
             resetDownloadFilesView('ยังไม่มีภาพถ่ายหรือไฟล์ในโฟลเดอร์งานนี้');
             return;
           }
+
+          // เก็บรูปย่อ 12 ภาพแรกที่แนบมากับรายการไฟล์ลง Cache ทันทีก่อน Render (แสดงทันที 0 Shimmer)
+          Object.keys(bundledThumbs).forEach((fid) => {
+            const item = bundledThumbs[fid];
+            if (item && item.base64) {
+              thumbnailCache.set(fid, `data:${item.mimeType || 'image/jpeg'};base64,${item.base64}`);
+              noThumbCache.delete(fid);
+            } else {
+              noThumbCache.add(fid);
+            }
+          });
 
           toolbarEl.classList.remove('hidden');
           gridEl.classList.remove('hidden');
@@ -1800,8 +1880,8 @@
           updateDownloadToolbar();
           requestAnimationFrame(syncStickyOffsets);
 
-          // โหลดภาพตัวอย่างผ่าน Authenticated GAS Proxy แบบแบ่งชุดละ 8 ไฟล์
-          loadGridThumbnailsInBatches(currentFiles, myThumbReqId);
+          // โหลดรูปย่อที่เหลือ (ภาพที่ 13+) แบบ Lazy IntersectionObserver + ขนาน Concurrency 2
+          startLazyGridThumbnailLoader(currentFiles, folderId, myThumbReqId);
         })
         .catch((err) => {
           if (myReqId !== filesInFolderReqId) return;
@@ -1814,6 +1894,8 @@
     }
 
     function resetDownloadFilesView(message) {
+      disconnectThumbObserver();
+      currentFolderId = '';
       currentFiles = [];
       selectedDownloadIds.clear();
       document.getElementById('downloadToolbar').classList.add('hidden');
@@ -1848,6 +1930,7 @@
           : 'ดาวน์โหลด';
 
         const cachedThumb = thumbnailCache.get(file.id);
+        const confirmedNoThumb = !cachedThumb && noThumbCache.has(file.id);
 
         return `
           <div
@@ -1856,7 +1939,7 @@
             class="group bg-white rounded-2xl border overflow-hidden shadow-sm transition-all flex flex-col ${isSelected ? 'border-[#2b3f24] ring-2 ring-[#c9a23f]' : 'border-[#cfd6c6]'}"
           >
             <div class="relative aspect-square bg-[#e5e9df] overflow-hidden cursor-pointer" onclick="openPreviewModal(${index})">
-              <div data-thumb-shimmer="${escapeHtml(file.id)}" class="${cachedThumb ? 'hidden' : ''} thumb-shimmer absolute inset-0"></div>
+              <div data-thumb-shimmer="${escapeHtml(file.id)}" class="${(cachedThumb || confirmedNoThumb) ? 'hidden' : ''} thumb-shimmer absolute inset-0"></div>
 
               <img
                 data-thumb-img="${escapeHtml(file.id)}"
@@ -1866,7 +1949,7 @@
                 class="${cachedThumb ? '' : 'hidden'} w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
               />
 
-              <div data-thumb-fallback="${escapeHtml(file.id)}" class="hidden w-full h-full flex flex-col items-center justify-center text-stone-400 p-3 text-center">
+              <div data-thumb-fallback="${escapeHtml(file.id)}" class="${confirmedNoThumb ? '' : 'hidden'} w-full h-full flex flex-col items-center justify-center text-stone-400 p-3 text-center">
                 <svg class="w-10 h-10 mb-1" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
                 </svg>
@@ -1951,37 +2034,125 @@
       }
     }
 
-    async function loadGridThumbnailsInBatches(files, myThumbReqId) {
-      const uncachedIds = files.filter((f) => !thumbnailCache.has(f.id)).map((f) => f.id);
+    function startLazyGridThumbnailLoader(files, folderId, myThumbReqId) {
+      disconnectThumbObserver();
+      const uncachedIds = files
+        .filter((f) => !thumbnailCache.has(f.id) && !noThumbCache.has(f.id))
+        .map((f) => f.id);
       if (uncachedIds.length === 0) return;
 
-      for (let i = 0; i < uncachedIds.length; i += THUMB_BATCH_SIZE) {
-        if (myThumbReqId !== thumbBatchReqId || !activeSessionToken) return;
-        const batchIds = uncachedIds.slice(i, i + THUMB_BATCH_SIZE);
+      const pendingSet = new Set(uncachedIds);
+      const priorityQueue = [];
+      const backgroundQueue = uncachedIds.slice();
+      let bgCursor = 0;
+      let activeWorkers = 0;
 
-        try {
-          const res = await runServer('getThumbnailsBatch', {
+      const takeNextBatch = () => {
+        const batch = [];
+        // 1) ดึงการ์ดที่อยู่ใน/ใกล้ Viewport (IntersectionObserver) ก่อนเสมอ
+        while (batch.length < THUMB_BATCH_SIZE && priorityQueue.length > 0) {
+          const fid = priorityQueue.shift();
+          if (pendingSet.has(fid)) {
+            pendingSet.delete(fid);
+            batch.push(fid);
+          }
+        }
+        // 2) เติมให้เต็มชุดสูงสุด 12 รูป หรือดึงภาพที่เหลือแบบสุภาพเมื่อ Viewport ครบแล้ว
+        while (batch.length < THUMB_BATCH_SIZE && bgCursor < backgroundQueue.length) {
+          const fid = backgroundQueue[bgCursor++];
+          if (pendingSet.has(fid)) {
+            pendingSet.delete(fid);
+            batch.push(fid);
+          }
+        }
+        return batch;
+      };
+
+      const pumpWorkers = () => {
+        while (activeWorkers < THUMB_CONCURRENCY && pendingSet.size > 0) {
+          if (myThumbReqId !== thumbBatchReqId || !activeSessionToken) return;
+          const batchIds = takeNextBatch();
+          if (batchIds.length === 0) break;
+
+          activeWorkers += 1;
+          runServer('getThumbnailsBatch', {
+            folderId: folderId,
             fileIds: batchIds,
             size: 'grid'
-          });
-          if (myThumbReqId !== thumbBatchReqId) return;
+          })
+            .then((res) => {
+              if (myThumbReqId !== thumbBatchReqId) return;
+              const map = (res && res.thumbnails) ? res.thumbnails : {};
+              batchIds.forEach((fid) => {
+                const item = map[fid];
+                if (item && item.base64) {
+                  const dataUrl = `data:${item.mimeType || 'image/jpeg'};base64,${item.base64}`;
+                  thumbnailCache.set(fid, dataUrl);
+                  noThumbCache.delete(fid);
+                  applyThumbToCard(fid, dataUrl);
+                } else {
+                  noThumbCache.add(fid);
+                  applyThumbToCard(fid, '');
+                }
+              });
+            })
+            .catch((err) => {
+              if (myThumbReqId !== thumbBatchReqId) return;
+              batchIds.forEach((fid) => applyThumbToCard(fid, ''));
+              if (err && err.isAuthError) {
+                pendingSet.clear();
+              }
+            })
+            .finally(() => {
+              activeWorkers -= 1;
+              if (myThumbReqId === thumbBatchReqId && activeSessionToken && pendingSet.size > 0) {
+                pumpWorkers();
+              }
+            });
+        }
+      };
 
-          const map = (res && res.thumbnails) ? res.thumbnails : {};
-          batchIds.forEach((fid) => {
-            const item = map[fid];
-            if (item && item.base64) {
-              const dataUrl = `data:${item.mimeType || 'image/jpeg'};base64,${item.base64}`;
-              thumbnailCache.set(fid, dataUrl);
-              applyThumbToCard(fid, dataUrl);
-            } else {
-              applyThumbToCard(fid, '');
+      if (typeof IntersectionObserver !== 'undefined') {
+        thumbIntersectionObserver = new IntersectionObserver((entries) => {
+          if (myThumbReqId !== thumbBatchReqId || !activeSessionToken) {
+            disconnectThumbObserver();
+            return;
+          }
+          let added = false;
+          entries.forEach((entry) => {
+            if (!entry.isIntersecting) return;
+            const fid = entry.target.getAttribute('data-card-id');
+            if (fid && pendingSet.has(fid)) {
+              priorityQueue.push(fid);
+              added = true;
+            }
+            if (thumbIntersectionObserver) {
+              thumbIntersectionObserver.unobserve(entry.target);
             }
           });
-        } catch (err) {
-          if (myThumbReqId !== thumbBatchReqId) return;
-          batchIds.forEach((fid) => applyThumbToCard(fid, ''));
-          if (err && err.isAuthError) return;
-        }
+          if (added) {
+            pumpWorkers();
+          }
+        }, {
+          root: null,
+          rootMargin: '450px 0px',
+          threshold: 0.01
+        });
+
+        const gridEl = document.getElementById('filesGrid');
+        uncachedIds.forEach((fid) => {
+          const card = gridEl.querySelector(`[data-card-id="${CSS.escape(fid)}"]`);
+          if (card) thumbIntersectionObserver.observe(card);
+        });
+
+        // ให้ IntersectionObserver จับการ์ดใกล้หน้าจอก่อน แล้วค่อยเริ่มโหลดส่วนที่เหลือแบบขนาน 2 คิว
+        setTimeout(() => {
+          if (myThumbReqId === thumbBatchReqId && activeSessionToken && pendingSet.size > 0) {
+            pumpWorkers();
+          }
+        }, 80);
+      } else {
+        pumpWorkers();
       }
     }
 
@@ -2716,6 +2887,66 @@
       }
     }
 
+    function getPreviewedFileIndex() {
+      if (!previewedFile || !currentFiles.length) return -1;
+      const directIdx = currentFiles.indexOf(previewedFile);
+      if (directIdx !== -1) return directIdx;
+      return currentFiles.findIndex((f) => f.id === previewedFile.id);
+    }
+
+    function updatePreviewNavUI(index) {
+      const counter = document.getElementById('previewCounter');
+      const prevBtn = document.getElementById('previewPrevBtn');
+      const nextBtn = document.getElementById('previewNextBtn');
+      const total = currentFiles.length;
+
+      if (total > 1 && index >= 0) {
+        counter.textContent = `${index + 1} / ${total}`;
+        counter.classList.remove('hidden');
+        prevBtn.classList.remove('hidden');
+        nextBtn.classList.remove('hidden');
+        prevBtn.disabled = index <= 0;
+        nextBtn.disabled = index >= total - 1;
+      } else {
+        counter.classList.add('hidden');
+        prevBtn.classList.add('hidden');
+        nextBtn.classList.add('hidden');
+      }
+    }
+
+    function navigatePreview(delta) {
+      const curIdx = getPreviewedFileIndex();
+      if (curIdx === -1) return;
+      const nextIdx = curIdx + delta;
+      if (nextIdx < 0 || nextIdx >= currentFiles.length) return;
+      openPreviewModal(nextIdx);
+    }
+
+    function prefetchNeighborPreview(currentIndex, folderIdSnapshot) {
+      if (!activeSessionToken || !folderIdSnapshot || folderIdSnapshot !== currentFolderId) return;
+      const nextFile = currentFiles[currentIndex + 1];
+      if (!nextFile) return;
+      if (!(nextFile.mimeType || '').startsWith('image/')) return;
+      if (previewCache.has(nextFile.id) || previewPrefetchInFlight.has(nextFile.id)) return;
+
+      previewPrefetchInFlight.add(nextFile.id);
+      runServer('getFileThumbnail', {
+        fileId: nextFile.id,
+        folderId: folderIdSnapshot,
+        size: 'preview'
+      })
+        .then((res) => {
+          if (!activeSessionToken || currentFolderId !== folderIdSnapshot) return;
+          if (res && res.base64) {
+            previewCache.set(nextFile.id, `data:${res.mimeType || 'image/jpeg'};base64,${res.base64}`);
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          previewPrefetchInFlight.delete(nextFile.id);
+        });
+    }
+
     async function openPreviewModal(index) {
       const file = currentFiles[index];
       if (!file) return;
@@ -2723,6 +2954,7 @@
       cleanupPreviewMedia();
       previewedFile = file;
       const myReqId = ++previewReqId;
+      const folderIdSnapshot = currentFolderId;
       previewAbortController = new AbortController();
       const mySignal = previewAbortController.signal;
 
@@ -2736,6 +2968,7 @@
 
       title.textContent = file.name;
       meta.textContent = `${file.isGoogleDoc ? 'Google Docs (PDF)' : formatBytes(file.size)} • ${file.createdDateStr || ''}`;
+      updatePreviewNavUI(index);
 
       const isImage = (file.mimeType || '').startsWith('image/');
       const isVideo = (file.mimeType || '').startsWith('video/');
@@ -2750,36 +2983,119 @@
         hintBar.classList.add('hidden');
       }
 
-      // แสดงสถานะกำลังโหลด (หรือใช้ภาพย่อใน Cache ระหว่างรอภาพความละเอียดสูง)
-      const cachedThumb = thumbnailCache.get(file.id);
-      body.innerHTML = `
-        <div class="flex flex-col items-center justify-center gap-3 p-6 text-stone-300">
-          ${cachedThumb ? `<img src="${escapeHtml(cachedThumb)}" alt="${escapeHtml(file.name)}" class="max-h-[45vh] w-auto object-contain opacity-60 rounded-lg" />` : ''}
-          <div class="flex items-center gap-2 text-xs">
-            <span class="spinner"></span>
-            <span>กำลังโหลดตัวอย่างไฟล์...</span>
+      const cachedPreview = previewCache.get(file.id);
+      const cachedGrid = thumbnailCache.get(file.id);
+
+      // 0ms Instant Render: หากมี Preview Cache (w1200) แสดงทันทีโดยไม่ต้องรอ Server
+      if (isImage && cachedPreview) {
+        body.innerHTML = `
+          <img
+            id="previewMainImg"
+            src="${escapeHtml(cachedPreview)}"
+            alt="${escapeHtml(file.name)}"
+            onerror="handlePreviewImgError(this)"
+            class="saveable-img max-h-[62vh] w-auto object-contain"
+          />
+        `;
+        modal.classList.remove('hidden');
+        prefetchNeighborPreview(index, folderIdSnapshot);
+        return;
+      }
+
+      if (isImage && cachedGrid) {
+        // 0ms Progressive Preview: แสดงภาพ w320 ที่มีใน Cache ทันทีพร้อมป้ายมุมเล็กขณะโหลด w1200 เบื้องหลัง
+        body.innerHTML = `
+          <div class="relative w-full h-full flex items-center justify-center">
+            <img
+              id="previewMainImg"
+              src="${escapeHtml(cachedGrid)}"
+              alt="${escapeHtml(file.name)}"
+              onerror="handlePreviewImgError(this)"
+              class="saveable-img max-h-[62vh] w-auto object-contain"
+            />
+            <div id="previewEnhancePill" class="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-[#1b2717]/85 border border-[#c9a23f]/50 text-[#e4c66d] text-[11px] flex items-center gap-1.5 shadow-md">
+              <span class="inline-block w-3 h-3 rounded-full border-2 border-white/30 border-t-[#e4c66d] animate-spin"></span>
+              <span>กำลังเพิ่มความคมชัด...</span>
+            </div>
           </div>
-        </div>
-      `;
+        `;
+      } else if (isVideo) {
+        const posterUrl = cachedPreview || cachedGrid || '';
+        body.innerHTML = `
+          <div class="relative w-full h-full min-h-[280px] flex flex-col items-center justify-center p-4 gap-3 text-center">
+            <img
+              id="previewVideoPosterImg"
+              src="${posterUrl ? escapeHtml(posterUrl) : ''}"
+              alt="${escapeHtml(file.name)}"
+              class="${posterUrl ? '' : 'hidden'} max-h-[48vh] w-auto object-contain rounded-xl opacity-80"
+            />
+            <button
+              type="button"
+              onclick="loadPreviewVideoBlob()"
+              class="px-4 py-2.5 rounded-xl bg-[#c9a23f] hover:bg-[#b89132] text-[#141d11] font-bold text-xs shadow-lg flex items-center gap-2 transition"
+            >
+              <svg class="w-4 h-4 shrink-0" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+              <span>โหลดวิดีโอเพื่อเล่น (${formatBytes(file.size)})</span>
+            </button>
+            <p class="text-[11px] text-stone-400">หรือกดปุ่มด้านล่างเพื่อบันทึกลงแอพภาพถ่ายโดยตรง</p>
+          </div>
+        `;
+        if (cachedPreview) {
+          modal.classList.remove('hidden');
+          prefetchNeighborPreview(index, folderIdSnapshot);
+          return;
+        }
+      } else if (!isMedia && cachedPreview) {
+        body.innerHTML = `
+          <div class="flex flex-col items-center justify-center p-4 gap-2">
+            <img src="${escapeHtml(cachedPreview)}" alt="${escapeHtml(file.name)}" class="max-h-[55vh] w-auto object-contain rounded-lg bg-white" />
+            <p class="text-[11px] text-stone-400">ตัวอย่างหน้าแรก • กด "ดาวน์โหลดไฟล์นี้" ด้านล่างเพื่อรับไฟล์ฉบับเต็ม</p>
+          </div>
+        `;
+        modal.classList.remove('hidden');
+        prefetchNeighborPreview(index, folderIdSnapshot);
+        return;
+      } else {
+        body.innerHTML = `
+          <div class="flex flex-col items-center justify-center gap-3 p-6 text-stone-300">
+            ${cachedGrid ? `<img src="${escapeHtml(cachedGrid)}" alt="${escapeHtml(file.name)}" class="max-h-[45vh] w-auto object-contain opacity-60 rounded-lg" />` : ''}
+            <div class="flex items-center gap-2 text-xs">
+              <span class="spinner"></span>
+              <span>กำลังโหลดตัวอย่างไฟล์...</span>
+            </div>
+          </div>
+        `;
+      }
 
       modal.classList.remove('hidden');
 
       try {
         const thumbRes = await runServerWithOptions('getFileThumbnail', [{
           fileId: file.id,
+          folderId: folderIdSnapshot,
           size: 'preview'
         }], { signal: mySignal });
 
         if (myReqId !== previewReqId) return;
 
-        let dataUrl = (thumbRes && thumbRes.base64)
+        const hiResUrl = (thumbRes && thumbRes.base64)
           ? `data:${thumbRes.mimeType || 'image/jpeg'};base64,${thumbRes.base64}`
-          : (cachedThumb || '');
+          : '';
+        if (hiResUrl) {
+          previewCache.set(file.id, hiResUrl);
+        }
+        const dataUrl = hiResUrl || cachedGrid || '';
 
         if (isImage) {
-          if (dataUrl) {
+          const existingImg = document.getElementById('previewMainImg');
+          const pill = document.getElementById('previewEnhancePill');
+          if (existingImg) {
+            if (hiResUrl) existingImg.src = hiResUrl;
+            if (pill) pill.remove();
+          } else if (dataUrl) {
             body.innerHTML = `
               <img
+                id="previewMainImg"
                 src="${escapeHtml(dataUrl)}"
                 alt="${escapeHtml(file.name)}"
                 onerror="handlePreviewImgError(this)"
@@ -2795,20 +3111,11 @@
             `;
           }
         } else if (isVideo) {
-          body.innerHTML = `
-            <div class="relative w-full h-full min-h-[280px] flex flex-col items-center justify-center p-4 gap-3 text-center">
-              ${dataUrl ? `<img src="${escapeHtml(dataUrl)}" alt="${escapeHtml(file.name)}" class="max-h-[48vh] w-auto object-contain rounded-xl opacity-80" />` : ''}
-              <button
-                type="button"
-                onclick="loadPreviewVideoBlob()"
-                class="px-4 py-2.5 rounded-xl bg-[#c9a23f] hover:bg-[#b89132] text-[#141d11] font-bold text-xs shadow-lg flex items-center gap-2 transition"
-              >
-                <svg class="w-4 h-4 shrink-0" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
-                <span>โหลดวิดีโอเพื่อเล่น (${formatBytes(file.size)})</span>
-              </button>
-              <p class="text-[11px] text-stone-400">หรือกดปุ่มด้านล่างเพื่อบันทึกลงแอพภาพถ่ายโดยตรง</p>
-            </div>
-          `;
+          const posterImg = document.getElementById('previewVideoPosterImg');
+          if (posterImg && dataUrl) {
+            posterImg.src = dataUrl;
+            posterImg.classList.remove('hidden');
+          }
         } else {
           if (dataUrl) {
             body.innerHTML = `
@@ -2829,14 +3136,21 @@
             `;
           }
         }
+
+        prefetchNeighborPreview(index, folderIdSnapshot);
       } catch (err) {
         if (myReqId !== previewReqId || (err && (err.isCancelled || err.name === 'AbortError'))) return;
-        body.innerHTML = `
-          <div class="p-8 text-center text-stone-300 text-xs space-y-2">
-            <p>ไม่สามารถโหลดตัวอย่างไฟล์ได้</p>
-            <p class="text-stone-400">กรุณากดปุ่มด้านล่างเพื่อดาวน์โหลดไฟล์ต้นฉบับ</p>
-          </div>
-        `;
+        const pill = document.getElementById('previewEnhancePill');
+        if (pill) pill.remove();
+        // หากยังไม่มีภาพตัวอย่างแสดงอยู่ ให้แสดงข้อความ fallback
+        if (!document.getElementById('previewMainImg') && !isVideo) {
+          body.innerHTML = `
+            <div class="p-8 text-center text-stone-300 text-xs space-y-2">
+              <p>ไม่สามารถโหลดตัวอย่างไฟล์ได้</p>
+              <p class="text-stone-400">กรุณากดปุ่มด้านล่างเพื่อดาวน์โหลดไฟล์ต้นฉบับ</p>
+            </div>
+          `;
+        }
       }
     }
 
