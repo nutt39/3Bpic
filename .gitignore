@@ -2,6 +2,8 @@
 Thumbs.db
 *.log
 .clasp.json
-# ซ่อนไฟล์ Backend ออกจาก GitHub Public Repo เพื่อความปลอดภัยของรหัส PIN
+# ซ่อนไฟล์ Backend และข้อมูลลับออกจาก GitHub Public Repo เพื่อความปลอดภัย
 Code.gs
 appsscript.json
+OAuth client created.txt
+worker/

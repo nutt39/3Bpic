@@ -762,20 +762,23 @@
 
   <script>
     /* =========================================================================
-     * การตั้งค่า API Backend (Google Apps Script Web App URL)
+     * การตั้งค่า API Backend (Cloudflare Workers v5.0 / รองรับ GAS Fallback)
      * หมายเหตุ: ไม่มีการเก็บรหัส PIN ไว้ในไฟล์หน้าเว็บนี้ การตรวจสอบทำฝั่ง Server ทั้งหมด
      * ========================================================================= */
-    const DEFAULT_APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwrcTTRZzTPj_K8J4qCgeN0yMQFuz4NXQVgyVfCpB_gwsGjK4_zzxSGXEGYjN0gm7Ca/exec';
+    const DEFAULT_API_URL = 'https://3bpic-api.3bpic-r3.workers.dev';
 
     const PIN_LENGTH = 8;
     const STORAGE_TOKEN_KEY = '3bpic_session_token';
     const STORAGE_EXP_KEY = '3bpic_session_exp';
     const STORAGE_CLIENT_ID_KEY = '3bpic_client_id';
 
-    const SMALL_FILE_THRESHOLD = 4 * 1024 * 1024;        // Upload: <= 4 MB ใช้ Base64
-    const CHUNK_SIZE = 2 * 1024 * 1024;                  // Upload: Chunk 2 MB (8 x 256 KiB)
-    const SINGLE_DOWNLOAD_THRESHOLD = 5 * 1024 * 1024;   // Download: <= 5 MB โหลดครั้งเดียว
-    const DOWNLOAD_CHUNK_SIZE = 3 * 1024 * 1024;         // Download: Chunk 3 MB
+    const DIRECT_BINARY_UPLOAD_MAX = 90 * 1024 * 1024;   // Worker Upload: <= 90 MB ส่ง Binary ตรงครั้งเดียว
+    const BINARY_CHUNK_SIZE = 16 * 1024 * 1024;          // Worker Upload: Chunk Binary 16 MB สำหรับไฟล์ > 90 MB
+    const UPLOAD_CONCURRENCY = 4;                        // Worker Upload: อัปโหลดขนานพร้อมกัน 4 ไฟล์
+    const SMALL_FILE_THRESHOLD = 4 * 1024 * 1024;        // GAS Fallback: <= 4 MB ใช้ Base64
+    const CHUNK_SIZE = 2 * 1024 * 1024;                  // GAS Fallback: Chunk 2 MB (8 x 256 KiB)
+    const SINGLE_DOWNLOAD_THRESHOLD = 5 * 1024 * 1024;   // GAS Fallback: <= 5 MB โหลดครั้งเดียว
+    const DOWNLOAD_CHUNK_SIZE = 3 * 1024 * 1024;         // GAS Fallback: Chunk 3 MB
     const MOBILE_MEMORY_CAP_BYTES = 80 * 1024 * 1024;    // ป้องกันมือถือ RAM เต็ม (80 MB)
     const DESKTOP_MEMORY_CAP_BYTES = 150 * 1024 * 1024;  // ป้องกันเบราว์เซอร์ Desktop RAM เต็ม (150 MB)
     const THUMB_BATCH_SIZE = 12;
@@ -811,6 +814,7 @@
     let monthsLoaded = false;
     let currentFolderId = '';
     let currentFiles = [];
+    let currentSignedUntil = 0;
     let selectedDownloadIds = new Set();
     let monthFoldersReqId = 0;
     let jobsByMonthReqId = 0;
@@ -843,19 +847,25 @@
 
     function resolveApiUrl() {
       if (isInGAS) return '';
-      // ป้องกันการ Hijack Backend ผ่าน ?api= หรือ localStorage เมื่อมี DEFAULT_APPS_SCRIPT_URL ที่ถูกต้องแล้ว
-      if (isValidAppsScriptUrl(DEFAULT_APPS_SCRIPT_URL)) {
-        return DEFAULT_APPS_SCRIPT_URL;
+      // ป้องกันการ Hijack Backend ผ่าน ?api= หรือ localStorage เมื่อมี DEFAULT_API_URL ที่ถูกต้องแล้ว
+      if (isValidBackendUrl(DEFAULT_API_URL)) {
+        return DEFAULT_API_URL.replace(/\/+$/, '');
       }
       try {
-        const stored = (localStorage.getItem('3bpic_api_url') || '').trim();
-        if (isValidAppsScriptUrl(stored)) return stored;
+        const stored = (localStorage.getItem('3bpic_api_url') || '').trim().replace(/\/+$/, '');
+        if (isValidBackendUrl(stored)) return stored;
       } catch (_) {}
       return '';
     }
 
-    function isValidAppsScriptUrl(url) {
-      return /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,}\/exec$/.test(url || '');
+    function isValidBackendUrl(url) {
+      const clean = (url || '').trim().replace(/\/+$/, '');
+      return /^https:\/\/[a-z0-9.-]+\.workers\.dev$/i.test(clean)
+        || /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,}\/exec$/.test(clean);
+    }
+
+    function isWorkerBackend() {
+      return !isInGAS && /^https:\/\/[a-z0-9.-]+\.workers\.dev$/i.test(activeApiUrl || '');
     }
 
     function getClientId() {
@@ -874,14 +884,14 @@
     }
 
     function saveManualApiUrl() {
-      if (isValidAppsScriptUrl(DEFAULT_APPS_SCRIPT_URL)) {
+      if (isValidBackendUrl(DEFAULT_API_URL)) {
         document.getElementById('apiConfigBanner').classList.add('hidden');
         return;
       }
       const input = document.getElementById('apiConfigInput');
-      const val = (input.value || '').trim();
-      if (!isValidAppsScriptUrl(val)) {
-        showToast('รูปแบบ URL ไม่ถูกต้อง ต้องขึ้นต้นด้วย https://script.google.com/macros/s/... และลงท้ายด้วย /exec', 'error');
+      const val = (input.value || '').trim().replace(/\/+$/, '');
+      if (!isValidBackendUrl(val)) {
+        showToast('รูปแบบ Backend URL ไม่ถูกต้อง (รองรับ https://*.workers.dev หรือ Google Apps Script /exec)', 'error');
         return;
       }
       activeApiUrl = val;
@@ -1258,7 +1268,7 @@
           try {
             json = JSON.parse(text);
           } catch (_) {
-            throw new Error('เซิร์ฟเวอร์ตอบกลับผิดรูปแบบ กรุณาตรวจสอบการ Deploy Apps Script');
+            throw new Error('เซิร์ฟเวอร์ตอบกลับผิดรูปแบบ กรุณาตรวจสอบสถานะ Backend API');
           }
           if (!json.ok) {
             throw new Error(json.error || 'รหัส PIN ไม่ถูกต้อง');
@@ -1494,8 +1504,9 @@
       const totalBytes = selectedFiles.reduce((sum, f) => sum + f.size, 0);
       summaryEl.textContent = `เลือกแล้ว ${selectedFiles.length} ไฟล์ (รวม ${formatBytes(totalBytes)})`;
 
+      const chunkThreshold = isWorkerBackend() ? DIRECT_BINARY_UPLOAD_MAX : SMALL_FILE_THRESHOLD;
       listEl.innerHTML = selectedFiles.map((file, idx) => {
-        const isLarge = file.size > SMALL_FILE_THRESHOLD;
+        const isLarge = file.size > chunkThreshold;
         return `
           <li class="flex items-center justify-between gap-2 px-3 py-2 text-xs">
             <div class="min-w-0 flex-1">
@@ -1530,6 +1541,82 @@
       if (isUploading) return;
       selectedFiles = [];
       renderSelectedFiles();
+    }
+
+    async function uploadSingleFileToWorker(file, folderId, senderName, myUploadGen, onChunkProgress) {
+      const mimeType = file.type || 'application/octet-stream';
+
+      if (file.size <= DIRECT_BINARY_UPLOAD_MAX) {
+        const resp = await fetch(`${activeApiUrl}/upload/direct`, {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${activeSessionToken}`,
+            'Content-Type': mimeType,
+            'X-Folder-Id': encodeURIComponent(folderId),
+            'X-Sender-Name': encodeURIComponent(senderName),
+            'X-File-Name': encodeURIComponent(file.name),
+            'X-Mime-Type': encodeURIComponent(mimeType)
+          },
+          body: file
+        });
+        const json = await resp.json().catch(() => null);
+        if (!resp.ok || !json || !json.ok) {
+          if (resp.status === 401 || (json && json.code === 'AUTH_REQUIRED')) {
+            throw handleAuthRejection(json && json.error);
+          }
+          throw new Error((json && json.error) || `อัปโหลดไฟล์ไม่สำเร็จ (HTTP ${resp.status})`);
+        }
+        return json.data;
+      }
+
+      // ไฟล์ขนาด > 90 MB: อัปโหลดแบบ Binary Chunk 16 MB (ไม่แปลง Base64)
+      const session = await runServer('initResumableUpload', {
+        folderId: folderId,
+        senderName: senderName,
+        originalFileName: file.name,
+        mimeType: mimeType,
+        totalSize: file.size
+      });
+      if (myUploadGen !== uploadAbortGeneration) return null;
+      if (!session || !session.uploadSessionId) {
+        throw new Error('เซิร์ฟเวอร์ไม่ได้ส่ง uploadSessionId กลับมา');
+      }
+
+      const totalChunks = Math.ceil(file.size / BINARY_CHUNK_SIZE);
+      for (let c = 0; c < totalChunks; c++) {
+        if (myUploadGen !== uploadAbortGeneration) return null;
+        const startByte = c * BINARY_CHUNK_SIZE;
+        const endExclusive = Math.min(startByte + BINARY_CHUNK_SIZE, file.size);
+        const endByte = endExclusive - 1;
+        const slice = file.slice(startByte, endExclusive);
+
+        if (typeof onChunkProgress === 'function') {
+          onChunkProgress(c + 1, totalChunks);
+        }
+
+        const resp = await fetch(`${activeApiUrl}/upload/chunk/${encodeURIComponent(session.uploadSessionId)}`, {
+          method: 'PUT',
+          headers: {
+            'Authorization': `Bearer ${activeSessionToken}`,
+            'Content-Type': mimeType,
+            'X-Start-Byte': String(startByte),
+            'X-End-Byte': String(endByte),
+            'X-Total-Size': String(file.size)
+          },
+          body: slice
+        });
+        const json = await resp.json().catch(() => null);
+        if (!resp.ok || !json || !json.ok) {
+          if (resp.status === 401 || (json && json.code === 'AUTH_REQUIRED')) {
+            throw handleAuthRejection(json && json.error);
+          }
+          throw new Error((json && json.error) || `อัปโหลด Chunk ไม่สำเร็จ (HTTP ${resp.status})`);
+        }
+        if (c === totalChunks - 1 && (!json.data || json.data.completed !== true)) {
+          throw new Error('เซิร์ฟเวอร์ยังไม่ยืนยันการบันทึกไฟล์ครบถ้วน กรุณาลองอัปโหลดไฟล์นี้อีกครั้ง');
+        }
+      }
+      return { completed: true };
     }
 
     async function handleUploadSubmit(e) {
@@ -1573,83 +1660,129 @@
         const folderInfo = await runServer('prepareUploadFolder', folderSelection, newJobName);
         if (myUploadGen !== uploadAbortGeneration) return;
 
-        // วนส่งทีละไฟล์และลบไฟล์ที่สำเร็จออกจากคิวทันที เพื่อไม่ให้ส่งซ้ำเมื่อเกิดปัญหาบางไฟล์
-        for (let i = 0; i < totalFiles; i++) {
-          if (myUploadGen !== uploadAbortGeneration) return;
-          const file = selectedFiles[0];
-          if (!file) break;
+        if (isWorkerBackend()) {
+          // โหมด Cloudflare Worker: อัปโหลดไฟล์แบบ Binary ขนานพร้อมกันสูงสุด 4 ไฟล์
+          const queue = selectedFiles.slice();
+          const succeededFiles = new Set();
+          let cursor = 0;
+          let firstError = null;
+          const workerCount = Math.min(UPLOAD_CONCURRENCY, queue.length);
 
-          const fileIndexText = `ไฟล์ที่ ${i + 1}/${totalFiles}: ${file.name}`;
+          updateProgressUI(
+            `กำลังอัปโหลดแบบขนาน (0/${totalFiles})`,
+            8,
+            `เชื่อมต่อความเร็วสูง (${workerCount} ช่องพร้อมกัน)...`
+          );
 
-          if (file.size <= SMALL_FILE_THRESHOLD) {
-            const basePct = Math.round(((i + 0.3) / totalFiles) * 90) + 5;
-            updateProgressUI(`กำลังอัปโหลด (${i + 1}/${totalFiles})`, basePct, fileIndexText);
-
-            const base64Data = await readBlobAsBase64(file);
-            if (myUploadGen !== uploadAbortGeneration) return;
-
-            await runServer('uploadSmallFileBase64', {
-              folderId: folderInfo.folderId,
-              senderName: senderName,
-              originalFileName: file.name,
-              mimeType: file.type || 'application/octet-stream',
-              base64Data: base64Data
-            });
-          } else {
-            updateProgressUI(`กำลังสร้างเซสชันไฟล์ใหญ่ (${i + 1}/${totalFiles})`, Math.round((i / totalFiles) * 90) + 5, fileIndexText);
-            const session = await runServer('initResumableUpload', {
-              folderId: folderInfo.folderId,
-              senderName: senderName,
-              originalFileName: file.name,
-              mimeType: file.type || 'application/octet-stream',
-              totalSize: file.size
-            });
-            if (myUploadGen !== uploadAbortGeneration) return;
-
-            if (!session || !session.uploadSessionId) {
-              throw new Error('เซิร์ฟเวอร์ไม่ได้ส่ง uploadSessionId กลับมา');
-            }
-
-            const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
-            for (let c = 0; c < totalChunks; c++) {
+          const uploadWorker = async () => {
+            while (cursor < queue.length) {
               if (myUploadGen !== uploadAbortGeneration) return;
-
-              const startByte = c * CHUNK_SIZE;
-              const endExclusive = Math.min(startByte + CHUNK_SIZE, file.size);
-              const endByte = endExclusive - 1;
-              const slice = file.slice(startByte, endExclusive);
-              const chunkBase64 = await readBlobAsBase64(slice);
-              if (myUploadGen !== uploadAbortGeneration) return;
-
-              const fileFraction = (i + (c + 1) / totalChunks) / totalFiles;
-              const overallPct = Math.min(98, Math.round(fileFraction * 90) + 5);
-              updateProgressUI(
-                `กำลังอัปโหลดไฟล์ใหญ่ (${i + 1}/${totalFiles}) - ส่วนที่ ${c + 1}/${totalChunks}`,
-                overallPct,
-                fileIndexText
-              );
-
-              const chunkRes = await runServer('uploadFileChunk', {
-                uploadSessionId: session.uploadSessionId,
-                chunkBase64: chunkBase64,
-                startByte: startByte,
-                endByte: endByte,
-                totalSize: file.size,
-                mimeType: file.type || 'application/octet-stream'
-              });
-
-              if (c === totalChunks - 1 && (!chunkRes || chunkRes.completed !== true)) {
-                throw new Error('เซิร์ฟเวอร์ยังไม่ยืนยันการบันทึกไฟล์ครบถ้วน กรุณาลองอัปโหลดไฟล์นี้อีกครั้ง');
+              if (firstError && firstError.isAuthError) return;
+              const idx = cursor++;
+              const file = queue[idx];
+              try {
+                await uploadSingleFileToWorker(file, folderInfo.folderId, senderName, myUploadGen, (c, tc) => {
+                  if (myUploadGen !== uploadAbortGeneration) return;
+                  const pct = Math.min(96, Math.round((uploadedCount / totalFiles) * 90) + 8);
+                  updateProgressUI(`กำลังอัปโหลดไฟล์ใหญ่ (${uploadedCount}/${totalFiles}) - ส่วนที่ ${c}/${tc}`, pct, file.name);
+                });
+                if (myUploadGen !== uploadAbortGeneration) return;
+                succeededFiles.add(file);
+                uploadedCount += 1;
+                selectedFiles = selectedFiles.filter((f) => !succeededFiles.has(f));
+                renderSelectedFiles();
+                const pct = Math.min(98, Math.round((uploadedCount / totalFiles) * 92) + 6);
+                updateProgressUI(`กำลังอัปโหลด (${uploadedCount}/${totalFiles})`, pct, `สำเร็จ: ${file.name}`);
+              } catch (fileErr) {
+                if (!firstError) firstError = fileErr;
+                if (fileErr && fileErr.isAuthError) return;
               }
             }
-          }
+          };
 
+          await Promise.all(Array.from({ length: workerCount }, () => uploadWorker()));
           if (myUploadGen !== uploadAbortGeneration) return;
+          if (firstError) {
+            throw firstError;
+          }
+        } else {
+          // โหมด Google Apps Script Fallback: วนส่งทีละไฟล์และลบไฟล์ที่สำเร็จออกจากคิวทันที
+          for (let i = 0; i < totalFiles; i++) {
+            if (myUploadGen !== uploadAbortGeneration) return;
+            const file = selectedFiles[0];
+            if (!file) break;
 
-          // ลบไฟล์ที่อัปโหลดสำเร็จออกจากรายการทันที
-          selectedFiles.shift();
-          uploadedCount += 1;
-          renderSelectedFiles();
+            const fileIndexText = `ไฟล์ที่ ${i + 1}/${totalFiles}: ${file.name}`;
+
+            if (file.size <= SMALL_FILE_THRESHOLD) {
+              const basePct = Math.round(((i + 0.3) / totalFiles) * 90) + 5;
+              updateProgressUI(`กำลังอัปโหลด (${i + 1}/${totalFiles})`, basePct, fileIndexText);
+
+              const base64Data = await readBlobAsBase64(file);
+              if (myUploadGen !== uploadAbortGeneration) return;
+
+              await runServer('uploadSmallFileBase64', {
+                folderId: folderInfo.folderId,
+                senderName: senderName,
+                originalFileName: file.name,
+                mimeType: file.type || 'application/octet-stream',
+                base64Data: base64Data
+              });
+            } else {
+              updateProgressUI(`กำลังสร้างเซสชันไฟล์ใหญ่ (${i + 1}/${totalFiles})`, Math.round((i / totalFiles) * 90) + 5, fileIndexText);
+              const session = await runServer('initResumableUpload', {
+                folderId: folderInfo.folderId,
+                senderName: senderName,
+                originalFileName: file.name,
+                mimeType: file.type || 'application/octet-stream',
+                totalSize: file.size
+              });
+              if (myUploadGen !== uploadAbortGeneration) return;
+
+              if (!session || !session.uploadSessionId) {
+                throw new Error('เซิร์ฟเวอร์ไม่ได้ส่ง uploadSessionId กลับมา');
+              }
+
+              const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
+              for (let c = 0; c < totalChunks; c++) {
+                if (myUploadGen !== uploadAbortGeneration) return;
+
+                const startByte = c * CHUNK_SIZE;
+                const endExclusive = Math.min(startByte + CHUNK_SIZE, file.size);
+                const endByte = endExclusive - 1;
+                const slice = file.slice(startByte, endExclusive);
+                const chunkBase64 = await readBlobAsBase64(slice);
+                if (myUploadGen !== uploadAbortGeneration) return;
+
+                const fileFraction = (i + (c + 1) / totalChunks) / totalFiles;
+                const overallPct = Math.min(98, Math.round(fileFraction * 90) + 5);
+                updateProgressUI(
+                  `กำลังอัปโหลดไฟล์ใหญ่ (${i + 1}/${totalFiles}) - ส่วนที่ ${c + 1}/${totalChunks}`,
+                  overallPct,
+                  fileIndexText
+                );
+
+                const chunkRes = await runServer('uploadFileChunk', {
+                  uploadSessionId: session.uploadSessionId,
+                  chunkBase64: chunkBase64,
+                  startByte: startByte,
+                  endByte: endByte,
+                  totalSize: file.size,
+                  mimeType: file.type || 'application/octet-stream'
+                });
+
+                if (c === totalChunks - 1 && (!chunkRes || chunkRes.completed !== true)) {
+                  throw new Error('เซิร์ฟเวอร์ยังไม่ยืนยันการบันทึกไฟล์ครบถ้วน กรุณาลองอัปโหลดไฟล์นี้อีกครั้ง');
+                }
+              }
+            }
+
+            if (myUploadGen !== uploadAbortGeneration) return;
+
+            selectedFiles.shift();
+            uploadedCount += 1;
+            renderSelectedFiles();
+          }
         }
 
         if (myUploadGen !== uploadAbortGeneration) return;
@@ -1849,7 +1982,7 @@
           if (myReqId !== filesInFolderReqId) return;
           loadingEl.classList.add('hidden');
 
-          // รองรับทั้งโครงสร้าง v4.1 ({ files, thumbnails }) และโครงสร้างเดิม (Array)
+          // รองรับทั้งโครงสร้าง v5.0 (Signed URLs), v4.1 ({ files, thumbnails }) และโครงสร้างเดิม (Array)
           const filesList = Array.isArray(res) ? res : ((res && Array.isArray(res.files)) ? res.files : []);
           const bundledThumbs = (!Array.isArray(res) && res && res.thumbnails && typeof res.thumbnails === 'object')
             ? res.thumbnails
@@ -1857,13 +1990,16 @@
 
           currentFolderId = folderId;
           currentFiles = filesList;
+          currentSignedUntil = (!Array.isArray(res) && res && res.signedUntil) ? Number(res.signedUntil) : 0;
 
           if (currentFiles.length === 0) {
             resetDownloadFilesView('ยังไม่มีภาพถ่ายหรือไฟล์ในโฟลเดอร์งานนี้');
             return;
           }
 
-          // เก็บรูปย่อ 12 ภาพแรกที่แนบมากับรายการไฟล์ลง Cache ทันทีก่อน Render (แสดงทันที 0 Shimmer)
+          const hasSignedUrls = currentFiles.some((f) => Boolean(f.thumbUrl));
+
+          // เก็บรูปย่อที่แนบมากับรายการไฟล์ลง Cache ทันที (สำหรับโหมด GAS)
           Object.keys(bundledThumbs).forEach((fid) => {
             const item = bundledThumbs[fid];
             if (item && item.base64) {
@@ -1880,8 +2016,10 @@
           updateDownloadToolbar();
           requestAnimationFrame(syncStickyOffsets);
 
-          // โหลดรูปย่อที่เหลือ (ภาพที่ 13+) แบบ Lazy IntersectionObserver + ขนาน Concurrency 2
-          startLazyGridThumbnailLoader(currentFiles, folderId, myThumbReqId);
+          // โหมด Worker โหลดรูปย่อ Signed Binary URL ขนานตรงจาก Cloudflare Edge จึงไม่ต้องเรียก Batch Base64
+          if (!hasSignedUrls) {
+            startLazyGridThumbnailLoader(currentFiles, folderId, myThumbReqId);
+          }
         })
         .catch((err) => {
           if (myReqId !== filesInFolderReqId) return;
@@ -1930,7 +2068,9 @@
           : 'ดาวน์โหลด';
 
         const cachedThumb = thumbnailCache.get(file.id);
-        const confirmedNoThumb = !cachedThumb && noThumbCache.has(file.id);
+        const signedThumb = file.thumbUrl || '';
+        const imgSrc = cachedThumb || signedThumb;
+        const confirmedNoThumb = !imgSrc && noThumbCache.has(file.id);
 
         return `
           <div
@@ -1943,8 +2083,11 @@
 
               <img
                 data-thumb-img="${escapeHtml(file.id)}"
-                src="${cachedThumb ? escapeHtml(cachedThumb) : ''}"
+                src="${imgSrc ? escapeHtml(imgSrc) : ''}"
                 alt="${escapeHtml(file.name)}"
+                loading="lazy"
+                decoding="async"
+                onload="handleGridThumbLoad(this)"
                 onerror="handleGridThumbError(this)"
                 class="${cachedThumb ? '' : 'hidden'} w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
               />
@@ -2006,7 +2149,21 @@
       }).join('');
     }
 
+    function handleGridThumbLoad(imgEl) {
+      if (!imgEl || !imgEl.getAttribute('src')) return;
+      imgEl.classList.remove('hidden');
+      const fileId = imgEl.getAttribute('data-thumb-img');
+      if (fileId) {
+        thumbnailCache.set(fileId, imgEl.src);
+        const shimmer = document.querySelector(`[data-thumb-shimmer="${CSS.escape(fileId)}"]`);
+        const fallback = document.querySelector(`[data-thumb-fallback="${CSS.escape(fileId)}"]`);
+        if (shimmer) shimmer.classList.add('hidden');
+        if (fallback) fallback.classList.add('hidden');
+      }
+    }
+
     function handleGridThumbError(imgEl) {
+      if (!imgEl || !imgEl.getAttribute('src')) return;
       imgEl.classList.add('hidden');
       const fileId = imgEl.getAttribute('data-thumb-img');
       if (fileId) {
@@ -2014,6 +2171,41 @@
         const fallback = document.querySelector(`[data-thumb-fallback="${CSS.escape(fileId)}"]`);
         if (shimmer) shimmer.classList.add('hidden');
         if (fallback) fallback.classList.remove('hidden');
+      }
+    }
+
+    async function ensureFreshSignedUrls(targetMetas, signal) {
+      if (!isWorkerBackend()) return;
+      const list = Array.isArray(targetMetas) && targetMetas.length > 0 ? targetMetas : currentFiles;
+      if (!list || list.length === 0) return;
+      // รีเฟรช Signed URL อัตโนมัติหากใกล้หมดอายุ (เหลือ < 60 วินาที) หรือยังไม่มี URL
+      const needsRefresh = (currentSignedUntil && Date.now() > currentSignedUntil - 60000)
+        || list.some((m) => !m.downloadUrl);
+      if (!needsRefresh) return;
+
+      const allIds = currentFiles.length > 0 ? currentFiles.map((f) => f.id) : list.map((f) => f.id);
+      const res = await runServerWithOptions('getSignedMediaUrls', [{
+        folderId: currentFolderId || '',
+        fileIds: allIds
+      }], { signal });
+      if (res && res.urls) {
+        currentSignedUntil = Number(res.signedUntil) || (Date.now() + 9 * 60 * 1000);
+        currentFiles.forEach((f) => {
+          const u = res.urls[f.id];
+          if (u) {
+            f.thumbUrl = u.thumbUrl;
+            f.previewUrl = u.previewUrl;
+            f.downloadUrl = u.downloadUrl;
+          }
+        });
+        list.forEach((m) => {
+          const u = res.urls[m.id];
+          if (u) {
+            m.thumbUrl = u.thumbUrl;
+            m.previewUrl = u.previewUrl;
+            m.downloadUrl = u.downloadUrl;
+          }
+        });
       }
     }
 
@@ -2379,7 +2571,51 @@
       const size = Number(meta.size) || 0;
       const mimeType = meta.mimeType || 'application/octet-stream';
 
-      // Google Workspace native docs และไฟล์ <= 5 MB ใช้ getFileBase64 เสมอ
+      // โหมด Cloudflare Worker: ดึงไฟล์แบบ Binary Stream ตรงจาก Signed URL (เร็วกว่า Base64/Chunk มาก)
+      if (isWorkerBackend()) {
+        await ensureFreshSignedUrls([meta], signal);
+        checkAborted();
+        if (meta.downloadUrl) {
+          onProgress(0, size);
+          const resp = await fetch(meta.downloadUrl, { signal });
+          checkAborted();
+          if (!resp.ok) {
+            throw new Error(`ไม่สามารถดาวน์โหลดไฟล์ได้ (HTTP ${resp.status})`);
+          }
+          const headerLen = Number(resp.headers.get('Content-Length') || '0');
+          const totalBytes = headerLen > 0 ? headerLen : size;
+          const outMime = (resp.headers.get('Content-Type') || mimeType).split(';')[0].trim();
+          let outName = meta.name || 'file';
+          if (meta.isGoogleDoc && outMime === 'application/pdf' && !/\.pdf$/i.test(outName)) {
+            outName += '.pdf';
+          }
+
+          if (resp.body && typeof resp.body.getReader === 'function') {
+            const reader = resp.body.getReader();
+            const chunks = [];
+            let loaded = 0;
+            while (true) {
+              checkAborted();
+              const { done, value } = await reader.read();
+              if (done) break;
+              if (value) {
+                chunks.push(value);
+                loaded += value.byteLength;
+                onProgress(loaded, totalBytes || loaded);
+              }
+            }
+            onProgress(loaded, loaded);
+            return new File(chunks, outName, { type: outMime || mimeType });
+          }
+
+          const buf = await resp.arrayBuffer();
+          checkAborted();
+          onProgress(buf.byteLength, buf.byteLength);
+          return new File([buf], outName, { type: outMime || mimeType });
+        }
+      }
+
+      // GAS Fallback: Google Workspace native docs และไฟล์ <= 5 MB ใช้ getFileBase64 เสมอ
       if (meta.isGoogleDoc || size <= SINGLE_DOWNLOAD_THRESHOLD) {
         onProgress(size > 0 ? Math.round(size * 0.25) : 0, size);
         const res = await runServerWithOptions('getFileBase64', [meta.id], { signal });
@@ -2881,6 +3117,16 @@
         try { previewAbortController.abort(); } catch (_) {}
         previewAbortController = null;
       }
+      const body = document.getElementById('previewBody');
+      if (body) {
+        body.querySelectorAll('video').forEach((v) => {
+          try {
+            v.pause();
+            v.removeAttribute('src');
+            v.load();
+          } catch (_) {}
+        });
+      }
       if (previewVideoBlobUrl) {
         try { URL.revokeObjectURL(previewVideoBlobUrl); } catch (_) {}
         previewVideoBlobUrl = '';
@@ -2928,6 +3174,20 @@
       if (!nextFile) return;
       if (!(nextFile.mimeType || '').startsWith('image/')) return;
       if (previewCache.has(nextFile.id) || previewPrefetchInFlight.has(nextFile.id)) return;
+
+      if (nextFile.previewUrl) {
+        previewPrefetchInFlight.add(nextFile.id);
+        const preImg = new Image();
+        preImg.onload = () => {
+          previewCache.set(nextFile.id, nextFile.previewUrl);
+          previewPrefetchInFlight.delete(nextFile.id);
+        };
+        preImg.onerror = () => {
+          previewPrefetchInFlight.delete(nextFile.id);
+        };
+        preImg.src = nextFile.previewUrl;
+        return;
+      }
 
       previewPrefetchInFlight.add(nextFile.id);
       runServer('getFileThumbnail', {
@@ -2981,6 +3241,90 @@
       } else {
         saveLabel.textContent = 'ดาวน์โหลดไฟล์นี้';
         hintBar.classList.add('hidden');
+      }
+
+      // โหมด Cloudflare Worker: ใช้ Signed URL โดยตรง (Progressive Preview + Native HTTP Range Video Streaming)
+      if (isWorkerBackend()) {
+        try {
+          await ensureFreshSignedUrls([file], mySignal);
+        } catch (_) {}
+        if (myReqId !== previewReqId) return;
+
+        if (isVideo && file.downloadUrl) {
+          const poster = file.previewUrl || file.thumbUrl || '';
+          body.innerHTML = '';
+          const videoEl = document.createElement('video');
+          videoEl.src = file.downloadUrl;
+          if (poster) videoEl.poster = poster;
+          videoEl.controls = true;
+          videoEl.playsInline = true;
+          videoEl.preload = 'metadata';
+          videoEl.className = 'max-h-[62vh] w-full bg-black';
+          body.appendChild(videoEl);
+          modal.classList.remove('hidden');
+          prefetchNeighborPreview(index, folderIdSnapshot);
+          return;
+        }
+
+        if (isImage && file.previewUrl) {
+          const lowSrc = thumbnailCache.get(file.id) || file.thumbUrl || file.previewUrl;
+          const alreadyHiRes = previewCache.has(file.id);
+          body.innerHTML = `
+            <div class="relative w-full h-full flex items-center justify-center">
+              <img
+                id="previewMainImg"
+                src="${escapeHtml(alreadyHiRes ? file.previewUrl : lowSrc)}"
+                alt="${escapeHtml(file.name)}"
+                onerror="handlePreviewImgError(this)"
+                class="saveable-img max-h-[62vh] w-auto object-contain"
+              />
+              ${alreadyHiRes ? '' : `
+                <div id="previewEnhancePill" class="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-[#1b2717]/85 border border-[#c9a23f]/50 text-[#e4c66d] text-[11px] flex items-center gap-1.5 shadow-md">
+                  <span class="inline-block w-3 h-3 rounded-full border-2 border-white/30 border-t-[#e4c66d] animate-spin"></span>
+                  <span>กำลังเพิ่มความคมชัด...</span>
+                </div>
+              `}
+            </div>
+          `;
+          modal.classList.remove('hidden');
+
+          if (!alreadyHiRes) {
+            const hiImg = new Image();
+            hiImg.onload = () => {
+              if (myReqId !== previewReqId) return;
+              previewCache.set(file.id, file.previewUrl);
+              const mainImg = document.getElementById('previewMainImg');
+              if (mainImg) mainImg.src = file.previewUrl;
+              const pill = document.getElementById('previewEnhancePill');
+              if (pill) pill.remove();
+            };
+            hiImg.onerror = () => {
+              const pill = document.getElementById('previewEnhancePill');
+              if (pill) pill.remove();
+            };
+            hiImg.src = file.previewUrl;
+          }
+
+          prefetchNeighborPreview(index, folderIdSnapshot);
+          return;
+        }
+
+        if (!isMedia && file.previewUrl) {
+          body.innerHTML = `
+            <div class="flex flex-col items-center justify-center p-4 gap-2">
+              <img
+                src="${escapeHtml(file.previewUrl)}"
+                alt="${escapeHtml(file.name)}"
+                onerror="this.parentElement.innerHTML='<div class=\\'p-6 text-center text-stone-300 space-y-2\\'><p class=\\'text-xs font-medium\\'>${escapeHtml(file.name)}</p><p class=\\'text-[11px] text-stone-400\\'>กดปุ่ม ดาวน์โหลดไฟล์นี้ ด้านล่างเพื่อเปิดเอกสาร</p></div>'"
+                class="max-h-[55vh] w-auto object-contain rounded-lg bg-white"
+              />
+              <p class="text-[11px] text-stone-400">ตัวอย่างหน้าแรก • กด "ดาวน์โหลดไฟล์นี้" ด้านล่างเพื่อรับไฟล์ฉบับเต็ม</p>
+            </div>
+          `;
+          modal.classList.remove('hidden');
+          prefetchNeighborPreview(index, folderIdSnapshot);
+          return;
+        }
       }
 
       const cachedPreview = previewCache.get(file.id);
@@ -3267,7 +3611,7 @@
       }
 
       if (!activeApiUrl) {
-        return Promise.reject(new Error('ยังไม่ได้ตั้งค่าลิงก์ Google Apps Script Web App URL'));
+        return Promise.reject(new Error('ยังไม่ได้ตั้งค่าลิงก์ Backend API URL'));
       }
 
       const fetchOpts = {
@@ -3291,7 +3635,7 @@
           try {
             json = JSON.parse(text);
           } catch (_) {
-            throw new Error('เซิร์ฟเวอร์ตอบกลับไม่ใช่ JSON (ตรวจสอบว่า Deploy Apps Script เป็นเวอร์ชันล่าสุดและตั้งสิทธิ์ Anyone แล้ว)');
+            throw new Error('เซิร์ฟเวอร์ตอบกลับไม่ใช่ JSON กรุณาตรวจสอบสถานะ Backend API');
           }
           if (!json.ok) {
             if (json.code === 'AUTH_REQUIRED') {
