@@ -538,32 +538,80 @@
           </div>
         </div>
 
-        <!-- Toolbar สำหรับบันทึก/ดาวน์โหลดหลายไฟล์ (คำนวณ top อัตโนมัติจากความสูง Header) -->
-        <div id="downloadToolbar" style="top: 140px;" class="hidden sticky z-20 bg-white/95 backdrop-blur rounded-2xl shadow-sm border border-[#c5ceba] p-3 flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-center gap-2">
+        <!-- Toolbar สำหรับกรองประเภทไฟล์ & บันทึก/ดาวน์โหลดหลายไฟล์ (คำนวณ top อัตโนมัติจากความสูง Header) -->
+        <div id="downloadToolbar" style="top: 140px;" class="hidden sticky z-20 bg-white/95 backdrop-blur rounded-2xl shadow-sm border border-[#c5ceba] p-3 space-y-2.5">
+          <!-- ปุ่มกรองแยก รูปภาพ / วิดีโอ -->
+          <div id="mediaFilterBar" class="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
-              id="btnToggleSelectAll"
-              onclick="toggleSelectAllFiles()"
-              class="px-3 py-1.5 rounded-lg border border-[#b9c4ab] text-xs font-semibold text-[#23321d] hover:bg-[#edf1e7] transition"
+              data-media-filter="all"
+              onclick="setMediaFilter('all')"
+              class="px-3 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 transition"
             >
-              เลือกทั้งหมด
+              <span>ทั้งหมด</span>
+              <span data-filter-count="all" class="text-[11px] opacity-80">(0)</span>
             </button>
-            <span id="fileCountLabel" class="text-xs text-stone-500 font-medium"></span>
+            <button
+              type="button"
+              data-media-filter="image"
+              onclick="setMediaFilter('image')"
+              class="px-3 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 transition"
+            >
+              <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+              </svg>
+              <span>รูปภาพ</span>
+              <span data-filter-count="image" class="text-[11px] opacity-80">(0)</span>
+            </button>
+            <button
+              type="button"
+              data-media-filter="video"
+              onclick="setMediaFilter('video')"
+              class="px-3 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 transition"
+            >
+              <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
+              </svg>
+              <span>วิดีโอ</span>
+              <span data-filter-count="video" class="text-[11px] opacity-80">(0)</span>
+            </button>
+            <button
+              type="button"
+              data-media-filter="other"
+              onclick="setMediaFilter('other')"
+              class="hidden px-3 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 transition"
+            >
+              <span>อื่นๆ</span>
+              <span data-filter-count="other" class="text-[11px] opacity-80">(0)</span>
+            </button>
           </div>
 
-          <button
-            type="button"
-            id="btnDownloadSelected"
-            disabled
-            onclick="handleBatchSaveSelected()"
-            class="px-4 py-2 rounded-xl bg-[#2b3f24] hover:bg-[#1f301a] disabled:bg-stone-300 disabled:cursor-not-allowed text-[#e4c66d] disabled:text-stone-500 text-xs font-semibold flex items-center gap-1.5 shadow-sm transition"
-          >
-            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-            </svg>
-            <span id="btnDownloadSelectedText">บันทึกลงแอพภาพถ่าย (0)</span>
-          </button>
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#e5eadc]">
+            <div class="flex items-center gap-2">
+              <button
+                type="button"
+                id="btnToggleSelectAll"
+                onclick="toggleSelectAllFiles()"
+                class="px-3 py-1.5 rounded-lg border border-[#b9c4ab] text-xs font-semibold text-[#23321d] hover:bg-[#edf1e7] disabled:opacity-40 disabled:cursor-not-allowed transition"
+              >
+                เลือกทั้งหมด
+              </button>
+              <span id="fileCountLabel" class="text-xs text-stone-500 font-medium"></span>
+            </div>
+
+            <button
+              type="button"
+              id="btnDownloadSelected"
+              disabled
+              onclick="handleBatchSaveSelected()"
+              class="px-4 py-2 rounded-xl bg-[#2b3f24] hover:bg-[#1f301a] disabled:bg-stone-300 disabled:cursor-not-allowed text-[#e4c66d] disabled:text-stone-500 text-xs font-semibold flex items-center gap-1.5 shadow-sm transition"
+            >
+              <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+              </svg>
+              <span id="btnDownloadSelectedText">บันทึกลงแอพภาพถ่าย (0)</span>
+            </button>
+          </div>
         </div>
 
         <!-- Loading State สำหรับรายการไฟล์ -->
@@ -578,6 +626,18 @@
             <path stroke-linecap="round" stroke-linejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
           </svg>
           <p id="filesEmptyText" class="text-sm">กรุณาเลือกเดือนและโฟลเดอร์งานเพื่อดูภาพถ่าย</p>
+        </div>
+
+        <!-- Filter Empty State (เมื่อกรองแล้วไม่พบไฟล์ในหมวดนั้น) -->
+        <div id="filesFilterEmptyState" class="hidden bg-white rounded-2xl border border-[#cfd6c6] p-10 text-center text-stone-400 space-y-2">
+          <p id="filesFilterEmptyText" class="text-sm">ไม่พบไฟล์ในหมวดที่เลือก</p>
+          <button
+            type="button"
+            onclick="setMediaFilter('all')"
+            class="px-3.5 py-1.5 rounded-lg bg-[#edf1e7] hover:bg-[#dce4d2] text-[#23321d] text-xs font-semibold transition"
+          >
+            แสดงทั้งหมด
+          </button>
         </div>
 
         <!-- Grid แสดงไฟล์รูปภาพ/วิดีโอ -->
@@ -815,6 +875,7 @@
     let currentFolderId = '';
     let currentFiles = [];
     let currentSignedUntil = 0;
+    let currentMediaFilter = 'all';
     let selectedDownloadIds = new Set();
     let monthFoldersReqId = 0;
     let jobsByMonthReqId = 0;
@@ -1969,10 +2030,13 @@
 
       currentFolderId = folderId || '';
       currentFiles = [];
+      currentMediaFilter = 'all';
       selectedDownloadIds.clear();
       updateDownloadToolbar();
 
       emptyEl.classList.add('hidden');
+      const filterEmptyEl = document.getElementById('filesFilterEmptyState');
+      if (filterEmptyEl) filterEmptyEl.classList.add('hidden');
       gridEl.classList.add('hidden');
       toolbarEl.classList.add('hidden');
       loadingEl.classList.remove('hidden');
@@ -2013,6 +2077,8 @@
           toolbarEl.classList.remove('hidden');
           gridEl.classList.remove('hidden');
           renderFilesGrid();
+          updateMediaFilterUI();
+          applyMediaFilterToGrid();
           updateDownloadToolbar();
           requestAnimationFrame(syncStickyOffsets);
 
@@ -2035,13 +2101,17 @@
       disconnectThumbObserver();
       currentFolderId = '';
       currentFiles = [];
+      currentMediaFilter = 'all';
       selectedDownloadIds.clear();
       document.getElementById('downloadToolbar').classList.add('hidden');
       document.getElementById('filesGrid').classList.add('hidden');
       document.getElementById('filesGrid').innerHTML = '';
+      const filterEmptyEl = document.getElementById('filesFilterEmptyState');
+      if (filterEmptyEl) filterEmptyEl.classList.add('hidden');
       document.getElementById('filesLoadingState').classList.add('hidden');
       document.getElementById('filesEmptyText').textContent = message;
       document.getElementById('filesEmptyState').classList.remove('hidden');
+      updateMediaFilterUI();
       updateDownloadToolbar();
     }
 
@@ -2050,13 +2120,98 @@
       return m.startsWith('image/') || m.startsWith('video/');
     }
 
+    function getFileCategory(file) {
+      const m = ((file && file.mimeType) || '').toLowerCase();
+      if (m.startsWith('image/')) return 'image';
+      if (m.startsWith('video/')) return 'video';
+      return 'other';
+    }
+
+    function getFilteredFiles() {
+      if (currentMediaFilter === 'all') return currentFiles;
+      return currentFiles.filter((f) => getFileCategory(f) === currentMediaFilter);
+    }
+
+    function setMediaFilter(filterKey) {
+      const allowed = ['all', 'image', 'video', 'other'];
+      const next = allowed.includes(filterKey) ? filterKey : 'all';
+      if (currentMediaFilter === next) return;
+      currentMediaFilter = next;
+      updateMediaFilterUI();
+      applyMediaFilterToGrid();
+      updateDownloadToolbar();
+    }
+
+    function updateMediaFilterUI() {
+      const counts = { all: currentFiles.length, image: 0, video: 0, other: 0 };
+      currentFiles.forEach((f) => {
+        counts[getFileCategory(f)] += 1;
+      });
+
+      const bar = document.getElementById('mediaFilterBar');
+      if (!bar) return;
+
+      const otherBtn = bar.querySelector('[data-media-filter="other"]');
+      if (otherBtn) {
+        otherBtn.classList.toggle('hidden', counts.other === 0);
+      }
+
+      bar.querySelectorAll('[data-media-filter]').forEach((btn) => {
+        const key = btn.getAttribute('data-media-filter');
+        const countEl = btn.querySelector(`[data-filter-count="${key}"]`);
+        if (countEl) countEl.textContent = `(${counts[key] || 0})`;
+
+        const isActive = currentMediaFilter === key;
+        btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+        if (isActive) {
+          btn.classList.add('bg-[#1b2717]', 'text-[#e4c66d]', 'border-[#c9a23f]/60', 'shadow-sm');
+          btn.classList.remove('bg-[#f4f6f0]', 'text-[#2b3f24]', 'border-[#cfd6c6]', 'hover:bg-[#e7ece0]');
+        } else {
+          btn.classList.remove('bg-[#1b2717]', 'text-[#e4c66d]', 'border-[#c9a23f]/60', 'shadow-sm');
+          btn.classList.add('bg-[#f4f6f0]', 'text-[#2b3f24]', 'border-[#cfd6c6]', 'hover:bg-[#e7ece0]');
+        }
+      });
+    }
+
+    function applyMediaFilterToGrid() {
+      const gridEl = document.getElementById('filesGrid');
+      const filterEmptyEl = document.getElementById('filesFilterEmptyState');
+      const filterEmptyText = document.getElementById('filesFilterEmptyText');
+      if (!gridEl) return;
+
+      let visibleCount = 0;
+      gridEl.querySelectorAll('[data-file-category]').forEach((card) => {
+        const cat = card.getAttribute('data-file-category');
+        const show = currentMediaFilter === 'all' || cat === currentMediaFilter;
+        card.classList.toggle('hidden', !show);
+        if (show) visibleCount += 1;
+      });
+
+      if (currentFiles.length > 0 && visibleCount === 0) {
+        gridEl.classList.add('hidden');
+        if (filterEmptyEl && filterEmptyText) {
+          const labelMap = {
+            image: 'ไม่พบรูปภาพในโฟลเดอร์นี้',
+            video: 'ไม่พบวิดีโอในโฟลเดอร์นี้',
+            other: 'ไม่พบไฟล์เอกสาร/อื่นๆ ในโฟลเดอร์นี้'
+          };
+          filterEmptyText.textContent = labelMap[currentMediaFilter] || 'ไม่พบไฟล์ในหมวดที่เลือก';
+          filterEmptyEl.classList.remove('hidden');
+        }
+      } else if (currentFiles.length > 0) {
+        gridEl.classList.remove('hidden');
+        if (filterEmptyEl) filterEmptyEl.classList.add('hidden');
+      }
+    }
+
     function renderFilesGrid() {
       const gridEl = document.getElementById('filesGrid');
 
       gridEl.innerHTML = currentFiles.map((file, index) => {
         const isSelected = selectedDownloadIds.has(file.id);
-        const isVideo = (file.mimeType || '').startsWith('video/');
-        const isImage = (file.mimeType || '').startsWith('image/');
+        const category = getFileCategory(file);
+        const isVideo = category === 'video';
+        const isImage = category === 'image';
         const isMedia = isImage || isVideo;
         const badgeText = isVideo ? 'วิดีโอ' : (isImage ? 'ภาพถ่าย' : (file.isGoogleDoc ? 'เอกสาร' : 'ไฟล์'));
         const badgeColor = isVideo
@@ -2076,6 +2231,7 @@
           <div
             data-card-id="${escapeHtml(file.id)}"
             data-card-index="${index}"
+            data-file-category="${category}"
             class="group bg-white rounded-2xl border overflow-hidden shadow-sm transition-all flex flex-col ${isSelected ? 'border-[#2b3f24] ring-2 ring-[#c9a23f]' : 'border-[#cfd6c6]'}"
           >
             <div class="relative aspect-square bg-[#e5e9df] overflow-hidden cursor-pointer" onclick="openPreviewModal(${index})">
@@ -2381,21 +2537,28 @@
     }
 
     function toggleSelectAllFiles() {
-      if (currentFiles.length === 0) return;
-      const selectAll = selectedDownloadIds.size !== currentFiles.length;
+      const visibleFiles = getFilteredFiles();
+      if (visibleFiles.length === 0) return;
+      const allVisibleSelected = visibleFiles.every((f) => selectedDownloadIds.has(f.id));
+      const selectAll = !allVisibleSelected;
 
-      if (selectAll) {
-        currentFiles.forEach((f) => selectedDownloadIds.add(f.id));
-      } else {
-        selectedDownloadIds.clear();
-      }
+      visibleFiles.forEach((f) => {
+        if (selectAll) {
+          selectedDownloadIds.add(f.id);
+        } else {
+          selectedDownloadIds.delete(f.id);
+        }
+      });
 
       // อัปเดต checkbox และกรอบการ์ดแบบ In-Place โดยไม่สร้าง DOM/รูปภาพใหม่
       const gridEl = document.getElementById('filesGrid');
       gridEl.querySelectorAll('[data-card-index]').forEach((card) => {
-        updateCardSelectionStyle(card, selectAll);
+        const idx = Number(card.getAttribute('data-card-index'));
+        const file = currentFiles[idx];
+        const checked = Boolean(file && selectedDownloadIds.has(file.id));
+        updateCardSelectionStyle(card, checked);
         const cb = card.querySelector('input[type="checkbox"]');
-        if (cb) cb.checked = selectAll;
+        if (cb) cb.checked = checked;
       });
       updateDownloadToolbar();
     }
@@ -2407,10 +2570,20 @@
       const dlBtnText = document.getElementById('btnDownloadSelectedText');
 
       const total = currentFiles.length;
+      const visibleFiles = getFilteredFiles();
+      const visibleCount = visibleFiles.length;
       const selectedCount = selectedDownloadIds.size;
+      const allVisibleSelected = visibleCount > 0 && visibleFiles.every((f) => selectedDownloadIds.has(f.id));
 
-      countLabel.textContent = `ทั้งหมด ${total} ไฟล์`;
-      toggleBtn.textContent = (total > 0 && selectedCount === total) ? 'ยกเลิกทั้งหมด' : 'เลือกทั้งหมด';
+      if (currentMediaFilter === 'all') {
+        countLabel.textContent = `ทั้งหมด ${total} ไฟล์`;
+      } else {
+        const catNames = { image: 'รูปภาพ', video: 'วิดีโอ', other: 'ไฟล์อื่นๆ' };
+        countLabel.textContent = `แสดง ${visibleCount} ${catNames[currentMediaFilter] || 'ไฟล์'} (จาก ${total})`;
+      }
+
+      toggleBtn.disabled = visibleCount === 0;
+      toggleBtn.textContent = allVisibleSelected ? 'ยกเลิกทั้งหมด' : 'เลือกทั้งหมด';
       dlBtn.disabled = selectedCount === 0;
 
       if (isIOS) {
@@ -3142,25 +3315,26 @@
     }
 
     function getPreviewedFileIndex() {
-      if (!previewedFile || !currentFiles.length) return -1;
-      const directIdx = currentFiles.indexOf(previewedFile);
+      const list = getFilteredFiles();
+      if (!previewedFile || !list.length) return -1;
+      const directIdx = list.indexOf(previewedFile);
       if (directIdx !== -1) return directIdx;
-      return currentFiles.findIndex((f) => f.id === previewedFile.id);
+      return list.findIndex((f) => f.id === previewedFile.id);
     }
 
-    function updatePreviewNavUI(index) {
+    function updatePreviewNavUI(filteredIndex) {
       const counter = document.getElementById('previewCounter');
       const prevBtn = document.getElementById('previewPrevBtn');
       const nextBtn = document.getElementById('previewNextBtn');
-      const total = currentFiles.length;
+      const total = getFilteredFiles().length;
 
-      if (total > 1 && index >= 0) {
-        counter.textContent = `${index + 1} / ${total}`;
+      if (total > 1 && filteredIndex >= 0) {
+        counter.textContent = `${filteredIndex + 1} / ${total}`;
         counter.classList.remove('hidden');
         prevBtn.classList.remove('hidden');
         nextBtn.classList.remove('hidden');
-        prevBtn.disabled = index <= 0;
-        nextBtn.disabled = index >= total - 1;
+        prevBtn.disabled = filteredIndex <= 0;
+        nextBtn.disabled = filteredIndex >= total - 1;
       } else {
         counter.classList.add('hidden');
         prevBtn.classList.add('hidden');
@@ -3169,16 +3343,18 @@
     }
 
     function navigatePreview(delta) {
+      const list = getFilteredFiles();
       const curIdx = getPreviewedFileIndex();
       if (curIdx === -1) return;
       const nextIdx = curIdx + delta;
-      if (nextIdx < 0 || nextIdx >= currentFiles.length) return;
-      openPreviewModal(nextIdx);
+      if (nextIdx < 0 || nextIdx >= list.length) return;
+      openPreviewModal(list[nextIdx]);
     }
 
-    function prefetchNeighborPreview(currentIndex, folderIdSnapshot) {
+    function prefetchNeighborPreview(currentFilteredIndex, folderIdSnapshot) {
       if (!activeSessionToken || !folderIdSnapshot || folderIdSnapshot !== currentFolderId) return;
-      const nextFile = currentFiles[currentIndex + 1];
+      const list = getFilteredFiles();
+      const nextFile = list[currentFilteredIndex + 1];
       if (!nextFile) return;
       if (!(nextFile.mimeType || '').startsWith('image/')) return;
       if (previewCache.has(nextFile.id) || previewPrefetchInFlight.has(nextFile.id)) return;
@@ -3215,12 +3391,14 @@
         });
     }
 
-    async function openPreviewModal(index) {
-      const file = currentFiles[index];
+    async function openPreviewModal(fileOrIndex) {
+      const file = (typeof fileOrIndex === 'number') ? currentFiles[fileOrIndex] : fileOrIndex;
       if (!file) return;
 
       cleanupPreviewMedia();
       previewedFile = file;
+      const filteredIndex = getPreviewedFileIndex();
+      const index = filteredIndex >= 0 ? filteredIndex : 0;
       const myReqId = ++previewReqId;
       const folderIdSnapshot = currentFolderId;
       previewAbortController = new AbortController();
@@ -3236,7 +3414,7 @@
 
       title.textContent = file.name;
       meta.textContent = `${file.isGoogleDoc ? 'Google Docs (PDF)' : formatBytes(file.size)} • ${file.createdDateStr || ''}`;
-      updatePreviewNavUI(index);
+      updatePreviewNavUI(filteredIndex);
 
       const isImage = (file.mimeType || '').startsWith('image/');
       const isVideo = (file.mimeType || '').startsWith('video/');
